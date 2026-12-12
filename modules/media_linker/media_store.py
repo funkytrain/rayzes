@@ -5,11 +5,12 @@ Persiste en data/media_linker_registro.json.
 
 from __future__ import annotations
 
-import json
 import datetime as _dt
 from pathlib import Path
 
-_STORE_PATH = Path("data") / "media_linker_registro.json"
+from modules.shared.json_store import read_json, write_json
+
+from modules.shared.paths import MEDIA_LINKER_REGISTRY_FILE as _STORE_PATH
 
 
 class MediaLinkerStore:
@@ -18,20 +19,10 @@ class MediaLinkerStore:
         self._data: dict[str, dict] = {}
 
     def load(self) -> None:
-        if not self._path.exists():
-            self._data = {}
-            return
-        try:
-            self._data = json.loads(self._path.read_text(encoding="utf-8"))
-        except Exception:
-            self._data = {}
+        self._data = read_json(self._path, default={}, expected_type=dict)
 
     def save(self) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(
-            json.dumps(self._data, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        write_json(self._path, self._data)
 
     def get_procesados(self) -> set[str]:
         return set(self._data.keys())

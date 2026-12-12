@@ -167,7 +167,9 @@ def generate_tasks_from_family_completion(
     tasks: list[ResearchTask] = []
     for case in results_json:
         orphan_pid  = case.get('orphan_pid', '')
-        top_prob    = case.get('top_prob', 0.0)
+        # top_prob es null en los casos sin candidatos: `get(k, 0.0)` devolvía None
+        # y la comparación lanzaba TypeError, perdiendo TODAS las tareas del módulo.
+        top_prob    = case.get('top_prob') or 0.0
         if top_prob < min_prob:
             continue
         if orphan_pid in confirmed_pids:
@@ -323,12 +325,8 @@ def merge_with_stored(
 
 def load_tasks(path: Path) -> list[dict]:
     """Lee data/research_tasks.json. Devuelve [] si no existe o hay error de parse."""
-    try:
-        if path.exists():
-            return json.loads(path.read_text(encoding='utf-8'))
-    except Exception:
-        pass
-    return []
+    from modules.shared.json_store import read_json
+    return read_json(path, default=[], expected_type=list)
 
 
 def save_tasks(tasks: list[ResearchTask], path: Path) -> bool:
@@ -337,9 +335,8 @@ def save_tasks(tasks: list[ResearchTask], path: Path) -> bool:
     Devuelve True si tuvo éxito.
     """
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        data = [asdict(t) for t in tasks]
-        path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+        from modules.shared.json_store import write_json
+        write_json(path, [asdict(t) for t in tasks])
         return True
     except Exception:
         return False

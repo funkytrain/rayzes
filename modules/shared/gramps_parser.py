@@ -139,6 +139,7 @@ class GrampsFamily:
     marriage_year: Optional[int] = None
     marriage_place: Optional[str] = None
     marriage_notes: list = field(default_factory=list)  # list[str]
+    marriage_event_handle: Optional[str] = None         # handle del evento de matrimonio (API)
 
 
 @dataclass

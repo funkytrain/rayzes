@@ -15,7 +15,7 @@ from typing import Optional
 from modules.testigos.archive_search import WitnessArchiveResult, ArchiveDocument
 
 
-_STORE_FILE = Path(__file__).resolve().parents[2] / "data" / "archive_findings.json"
+from modules.shared.paths import ARCHIVE_FINDINGS_FILE as _STORE_FILE
 
 
 def _result_key(r: WitnessArchiveResult) -> str:
@@ -38,20 +38,21 @@ def _result_from_dict(d: dict) -> WitnessArchiveResult:
 
 def load_store() -> dict[str, WitnessArchiveResult]:
     """Carga el store desde disco. Devuelve dict keyed por witness_norm::note."""
-    if not _STORE_FILE.exists():
-        return {}
-    try:
-        raw = json.loads(_STORE_FILE.read_text(encoding='utf-8'))
-        return {k: _result_from_dict(v) for k, v in raw.items()}
-    except Exception:
-        return {}
+    from modules.shared.json_store import read_json
+    raw = read_json(_STORE_FILE, default={}, expected_type=dict)
+    store: dict[str, WitnessArchiveResult] = {}
+    for k, v in raw.items():
+        try:
+            store[k] = _result_from_dict(dict(v))
+        except Exception:
+            continue  # entrada con esquema incompatible: se ignora, no se borra el resto
+    return store
 
 
 def save_store(store: dict[str, WitnessArchiveResult]) -> None:
     """Persiste el store en disco."""
-    _STORE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    raw = {k: _result_to_dict(v) for k, v in store.items()}
-    _STORE_FILE.write_text(json.dumps(raw, ensure_ascii=False, indent=2), encoding='utf-8')
+    from modules.shared.json_store import write_json
+    write_json(_STORE_FILE, {k: _result_to_dict(v) for k, v in store.items()})
 
 
 def get_cached(

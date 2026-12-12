@@ -594,9 +594,12 @@ class GrampsApiWriter:
         if standard_ops:
             if strategy == "transaction":
                 try:
-                    tx_payload = self._build_transaction_payload(standard_ops)
-                    self._web.post_transaction(tx_payload)
-                    completed.extend(standard_ops)
+                    pre_failed: list[dict] = []
+                    tx_payload, sent_ops = self._build_transaction_payload(standard_ops, pre_failed)
+                    if tx_payload:
+                        self._web.post_transaction(tx_payload)
+                    completed.extend(sent_ops)
+                    failed.extend(pre_failed)
                 except requests.HTTPError as e:
                     if e.response is not None and e.response.status_code in (400, 422):
                         # El servidor puede no soportar refs intra-transacción; caer a sequential
@@ -632,100 +635,142 @@ class GrampsApiWriter:
 
     # ── Construcción del payload de transacción ───────────────────────────────
 
-    def _build_transaction_payload(self, ops: list[dict]) -> list[dict]:
+    def _fetch_body_for_update(self, obj_type: str, handle: str) -> dict | None:
         """
-        Convierte self._ops en el formato que espera POST /api/transactions.
-        Las operaciones add-Note y update-objeto se agrupan en pares.
+        Lee el estado actual de un objeto antes de modificarlo.
+
+        Devuelve None si la lectura falla o la respuesta no es el objeto
+        esperado. NUNCA se debe construir un 'update' sin el objeto completo:
+        con force=true, un body parcial sobrescribiría la persona/familia
+        entera en Gramps Web (nombre, eventos, referencias...).
         """
-        # Necesitamos mapear handle temporal → índice para poder referenciar notas
-        # dentro de la misma transacción. Si el servidor no lo soporta, sync() cae a sequential.
-        tx: list[dict] = []
-        pending_tag_creates: set[str] = set()
+        try:
+            body, _ = self._web._get_with_etag(f"/api/{obj_type}/{handle}")
+        except (requests.RequestException, ValueError):
+            return None
+        if not isinstance(body, dict) or body.get("handle") != handle:
+            return None
+        return body
 
-        tag_handles = self._ensure_tag_handles()
+    def _build_transaction_payload(
+        self, ops: list[dict], failed: list[dict] | None = None,
+    ) -> tuple[list[dict], list[dict]]:
+        """
+        Convierte las ops estándar en el formato de POST /api/transactions.
 
+        Devuelve (tx, sent_ops): el payload y las ops incluidas en él. Las ops
+        cuyo objeto no se pudo leer se añaden a `failed` y se omiten (junto con
+        la nota nueva que iban a enlazar), en lugar de enviar un objeto parcial.
+
+        Varias ops sobre el mismo objeto se encadenan sobre una copia de
+        trabajo, para que cada update parta del resultado del anterior y no se
+        pierdan notas/tags añadidos en la misma transacción.
+        """
+        import copy
+        import time as _time
+
+        if failed is None:
+            failed = []
+
+        # ── Pre-lectura de todos los objetos a modificar ──────────────────────
+        current: dict[tuple[str, str], dict | None] = {}
         for op in ops:
+            if op.get("_op") in ("update", "tag"):
+                key = (op["_obj_type"], op["_handle"])
+                if key not in current:
+                    current[key] = self._fetch_body_for_update(*key)
+
+        unreadable_err = "No se pudo leer el objeto actual en Gramps Web; operación omitida para no sobrescribirlo"
+        orphan_notes: set[str] = set()
+        usable: list[dict] = []
+        for op in ops:
+            if op.get("_op") in ("update", "tag") and current.get((op["_obj_type"], op["_handle"])) is None:
+                failed.append({**op, "_error": unreadable_err})
+                if op.get("_op") == "update" and op.get("_note_to_add"):
+                    orphan_notes.add(op["_note_to_add"])
+                continue
+            usable.append(op)
+
+        sent_ops: list[dict] = []
+        for op in usable:
+            if op.get("_op") == "add" and op.get("_handle") in orphan_notes:
+                failed.append({**op, "_error": "Nota omitida: su objeto destino no se pudo leer"})
+            else:
+                sent_ops.append(op)
+
+        # ── Construcción del payload ──────────────────────────────────────────
+        tx: list[dict] = []
+        pending_tag_creates: dict[str, str] = {}   # tag_name → handle creado en esta tx
+        tag_handles = self._ensure_tag_handles() if any(op.get("_op") == "tag" for op in sent_ops) else {}
+
+        for op in sent_ops:
             op_type = op.get("_op")
 
             if op_type == "add":
-                # Nota nueva — formato para /api/transactions/
                 note_handle = op["_handle"].lstrip("_")
-                text = op.get("_text", "")
-                note_new = _note_tx_payload(text, note_handle)
                 tx.append({
                     "type": "add",
                     "_class": "Note",
                     "handle": note_handle,
                     "old": None,
-                    "new": note_new,
+                    "new": _note_tx_payload(op.get("_text", ""), note_handle),
                 })
 
             elif op_type == "update":
-                # Actualizar objeto añadiendo una nota con el handle sin '_'
-                obj_type = op["_obj_type"]
-                handle = op["_handle"]
-                obj_class = op["_class"]
-                # Obtener body actual para construir old/new completos
-                try:
-                    body, _ = self._web._get_with_etag(f"/api/{obj_type}/{handle}")
-                except requests.HTTPError:
-                    body = {"handle": handle}
-                import time as _time
+                key = (op["_obj_type"], op["_handle"])
+                old_body = copy.deepcopy(current[key])
+                new_body = copy.deepcopy(old_body)
                 note_handle_clean = op["_note_to_add"].lstrip("_")
-                old_body = dict(body)
-                new_body = dict(body)
-                new_body["note_list"] = list(body.get("note_list", [])) + [note_handle_clean]
+                note_list = list(new_body.get("note_list", []))
+                if note_handle_clean not in note_list:
+                    note_list.append(note_handle_clean)
+                new_body["note_list"] = note_list
                 new_body["change"] = int(_time.time())
                 tx.append({
                     "type": "update",
-                    "_class": obj_class,
-                    "handle": handle,
+                    "_class": op["_class"],
+                    "handle": op["_handle"],
                     "old": old_body,
                     "new": new_body,
                 })
+                current[key] = new_body
 
             elif op_type == "tag":
-                obj_class = op["_class"]
-                obj_type = op["_obj_type"]
-                handle = op["_handle"]
+                key = (op["_obj_type"], op["_handle"])
                 tag_name = op["_tag_name"]
-                tag_handle = op.get("_tag_handle") or tag_handles.get(tag_name)
+                tag_handle = (op.get("_tag_handle") or tag_handles.get(tag_name)
+                              or pending_tag_creates.get(tag_name))
 
-                # Crear el tag si no existe
-                if not tag_handle and tag_name not in pending_tag_creates:
-                    tag_h = _new_handle().lstrip("_")
-                    tag_new = {**_tag_payload(tag_name), "handle": tag_h}
+                # Crear el tag si no existe (una sola vez por transacción)
+                if not tag_handle:
+                    tag_handle = _new_handle().lstrip("_")
                     tx.append({
                         "type": "add",
                         "_class": "Tag",
-                        "handle": tag_h,
+                        "handle": tag_handle,
                         "old": None,
-                        "new": tag_new,
+                        "new": {**_tag_payload(tag_name), "handle": tag_handle},
                     })
-                    pending_tag_creates.add(tag_name)
+                    pending_tag_creates[tag_name] = tag_handle
 
-                # Actualizar objeto con el tagref
-                import time as _time
-                try:
-                    body, _ = self._web._get_with_etag(f"/api/{obj_type}/{handle}")
-                except requests.HTTPError:
-                    body = {"handle": handle}
-                old_body = dict(body)
-                new_body = dict(body)
-                tag_list = list(body.get("tag_list", []))
-                if tag_handle and tag_handle not in tag_list:
-                    tag_list.append(tag_handle)
+                old_body = copy.deepcopy(current[key])
+                new_body = copy.deepcopy(old_body)
+                tag_list = list(new_body.get("tag_list", []))
+                if tag_handle in tag_list:
+                    continue
+                tag_list.append(tag_handle)
                 new_body["tag_list"] = tag_list
                 new_body["change"] = int(_time.time())
                 tx.append({
                     "type": "update",
-                    "_class": obj_class,
-                    "handle": handle,
+                    "_class": op["_class"],
+                    "handle": op["_handle"],
                     "old": old_body,
                     "new": new_body,
                 })
+                current[key] = new_body
 
-        return tx
+        return tx, sent_ops
 
     # ── Ejecución sequential ──────────────────────────────────────────────────
 

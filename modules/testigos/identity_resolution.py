@@ -348,12 +348,8 @@ def _pair_to_dict(pair: CandidatePair) -> dict:
 
 def load_resolution_results(path: Path) -> list[dict]:
     """Lee data/identity_resolution_results.json. Devuelve [] si no existe."""
-    try:
-        if path.exists():
-            return json.loads(path.read_text(encoding='utf-8'))
-    except Exception:
-        pass
-    return []
+    from modules.shared.json_store import read_json
+    return read_json(path, default=[], expected_type=list)
 
 
 def save_resolution_results(pairs: list[CandidatePair], path: Path) -> bool:
@@ -362,9 +358,8 @@ def save_resolution_results(pairs: list[CandidatePair], path: Path) -> bool:
     Devuelve True si tuvo éxito.
     """
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        data = [_pair_to_dict(p) for p in pairs]
-        path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+        from modules.shared.json_store import write_json
+        write_json(path, [_pair_to_dict(p) for p in pairs])
         return True
     except Exception:
         return False

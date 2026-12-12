@@ -21,7 +21,7 @@ class LLMConfig:
     base_url: str = "http://127.0.0.1:9292/v1"
     model: str = "qwen3-14b"
     timeout: int = 300
-    provider: str = "local"          # "local" | "claude" | "openai"
+    provider: str = "local"          # "local" | "claude" | "openai_remote"
     api_key: Optional[str] = None
 
 

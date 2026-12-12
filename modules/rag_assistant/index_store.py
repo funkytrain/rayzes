@@ -10,7 +10,7 @@ import scipy.sparse
 
 from modules.rag_assistant.chunker import RagChunk
 
-INDEX_DIR = Path(__file__).parent.parent.parent / "data" / "rag_index"
+from modules.shared.paths import RAG_INDEX_DIR as INDEX_DIR
 
 _META_FILE = INDEX_DIR / "index_meta.json"
 _CHUNKS_FILE = INDEX_DIR / "chunks.json"

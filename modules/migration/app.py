@@ -3,8 +3,13 @@ import statistics
 from collections import defaultdict
 from pathlib import Path
 
+from typing import TYPE_CHECKING
+
 import streamlit as st
 import pandas as pd
+
+if TYPE_CHECKING:
+    import plotly.graph_objects as go
 
 from translations import t
 from modules.shared.gramps_parser import parse_gramps, GrampsDB
@@ -13,8 +18,10 @@ from modules.shared.geo_viz import (
     GEN_COLORS, plot_geo_migration, build_ancestor_geo_data,
 )
 
-DATA_DIR = Path("data")
-HISTORICAL_DIR = DATA_DIR / "historical"
+from modules.shared import paths as _paths
+
+DATA_DIR = _paths.DATA_DIR
+HISTORICAL_DIR = _paths.HISTORICAL_DIR
 
 # Umbral de dispersión geográfica para alertar apellidos potencialmente no relacionados
 _DISPERSION_WARNING_KM = 300
@@ -332,7 +339,7 @@ def plot_surname_migration_map(
     trajectories: dict[str, list[dict]],
     selected_surnames: list[str],
     show_lines: bool = True,
-) -> "plotly.graph_objects.Figure":
+) -> "go.Figure":
     """
     Plotly Scattermap con trayectorias de apellidos.
     Cada apellido tiene un color propio de GEN_COLORS.

@@ -1,0 +1,27 @@
+# Configuración de Ruff — https://docs.astral.sh/ruff/
+#
+# Objetivo: bloquear en cada commit los errores que rompen la app en tiempo de
+# ejecución (nombres sin definir → NameError, errores de sintaxis...), que
+# hasta ahora pasaban desapercibidos porque los `except Exception: pass` los
+# ocultaban.
+#
+# Uso manual:   ruff check .
+# Pre-commit:   pre-commit install   (una vez; ver .pre-commit-config.yaml)
+
+target-version = "py310"
+extend-exclude = ["venv", ".venv", "lib", "tests/fixtures"]
+
+[lint]
+select = [
+    "F",    # pyflakes: nombres sin definir (F821), variables usadas antes de asignar (F823)...
+    "E9",   # errores de sintaxis / de compilación
+    "PLE",  # errores de pylint (return fuera de función, __all__ inválido...)
+]
+ignore = [
+    # Deuda de higiene pendiente (no rompe nada). Retirar de esta lista a medida
+    # que se limpie el código; `ruff check --select F401 --fix` resuelve parte.
+    "F401",  # import sin usar
+    "F841",  # variable local asignada y no usada
+    "F811",  # redefinición de nombre no usado
+    "F541",  # f-string sin placeholders
+]

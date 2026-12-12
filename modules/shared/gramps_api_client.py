@@ -31,12 +31,46 @@ from modules.shared.utils import safe_year
 # Autenticación
 # ─────────────────────────────────────────────────────────────────────────────
 
-def get_token(base_url: str, username: str, password: str) -> str:
-    """Obtiene un JWT access_token de Gramps Web. Lanza requests.HTTPError si falla."""
+def get_tokens(base_url: str, username: str, password: str) -> tuple[str, str]:
+    """
+    Obtiene (access_token, refresh_token) de Gramps Web. Lanza requests.HTTPError si falla.
+    refresh_token puede ser "" si el servidor no lo devuelve.
+    """
     url = f"{base_url.rstrip('/')}/api/token"
     resp = requests.post(url, json={"username": username, "password": password}, timeout=15)
     resp.raise_for_status()
+    data = resp.json()
+    return data["access_token"], data.get("refresh_token", "") or ""
+
+
+def get_token(base_url: str, username: str, password: str) -> str:
+    """Compatibilidad: solo el access_token."""
+    return get_tokens(base_url, username, password)[0]
+
+
+def refresh_access_token(base_url: str, refresh_token: str) -> str:
+    """Obtiene un access_token nuevo a partir del refresh_token. Lanza requests.HTTPError si falla."""
+    url = f"{base_url.rstrip('/')}/api/token/refresh/"
+    resp = requests.post(url, headers={"Authorization": f"Bearer {refresh_token}"}, timeout=15)
+    resp.raise_for_status()
     return resp.json()["access_token"]
+
+
+def token_seconds_left(token: str) -> Optional[int]:
+    """
+    Segundos hasta la expiración de un JWT (campo `exp`), sin verificar la firma
+    (solo se usa para decidir cuándo renovar). None si no se puede leer.
+    """
+    import base64
+    import json as _json
+    import time as _time
+    try:
+        payload_b64 = token.split(".")[1]
+        payload_b64 += "=" * (-len(payload_b64) % 4)
+        payload = _json.loads(base64.urlsafe_b64decode(payload_b64))
+        return int(payload["exp"] - _time.time())
+    except Exception:
+        return None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -291,13 +325,14 @@ def _build_families(
         mother_h = rf.get("mother_handle") or None
         child_handles = [cr["ref"] for cr in (rf.get("child_ref_list") or []) if cr.get("ref")]
 
-        mar_year = mar_place = None
+        mar_year = mar_place = mar_ev_h = None
         mar_notes: list = []
         for ref in (rf.get("event_ref_list") or []):
             ev_h = ref.get("ref")
             if ev_h and ev_h in events:
                 ev = events[ev_h]
                 if ev.type.lower() in _MARRIAGE_T:
+                    mar_ev_h = ev_h
                     mar_year = safe_year(ev.date_iso)
                     place_obj = places.get(ev.place_handle or "") if ev.place_handle else None
                     mar_place = place_obj.name if place_obj else None
@@ -313,6 +348,7 @@ def _build_families(
             marriage_year=mar_year,
             marriage_place=mar_place,
             marriage_notes=mar_notes,
+            marriage_event_handle=mar_ev_h,
         )
     return result
 

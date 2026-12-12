@@ -8,8 +8,10 @@ de render, y lo persiste a disco mediante save().
 
 from __future__ import annotations
 
-import json
+import copy
 from pathlib import Path
+
+from modules.shared.json_store import read_json, write_json
 
 
 _EMPTY: dict = {
@@ -18,6 +20,7 @@ _EMPTY: dict = {
     'event_groups': {},
     'status': {},
     'gramps_links': {'confirmed': {}, 'discarded': []},
+    'decisions_log': [],
 }
 
 
@@ -27,6 +30,7 @@ def _ensure_keys(data: dict) -> dict:
     data.setdefault('event_groups', {})
     data.setdefault('status', {})
     data.setdefault('gramps_links', {'confirmed': {}, 'discarded': []})
+    data.setdefault('decisions_log', [])
     gl = data['gramps_links']
     gl.setdefault('confirmed', {})
     gl.setdefault('discarded', [])
@@ -46,42 +50,35 @@ class ConfirmedLinksStore:
 
     def __init__(self, path: Path) -> None:
         self._path = path
-        self._data: dict = dict(_EMPTY)
+        self._data: dict = copy.deepcopy(_EMPTY)
 
     # ── Ciclo de vida ─────────────────────────────────────────────────────────
 
     def load(self) -> None:
-        """Lee disco → caché. Siempre re-lee (no idempotente) para reflejar cambios externos."""
+        """Lee disco → caché. Siempre re-lee (no idempotente) para reflejar cambios externos.
+
+        Si el fichero está corrupto, read_json lo aparta como .corrupt-<ts>
+        antes de devolver vacío, de modo que un save() posterior no destruye
+        las confirmaciones originales.
+        """
         if not self._path.exists():
             self._data = _ensure_keys({})
             try:
-                self._path.parent.mkdir(parents=True, exist_ok=True)
-                self._path.write_text(
-                    json.dumps(self._data, ensure_ascii=False, indent=2),
-                    encoding='utf-8',
-                )
+                write_json(self._path, self._data)
             except Exception:
                 pass
             return
-        try:
-            txt = self._path.read_text(encoding='utf-8')
-            data = json.loads(txt)
-        except Exception:
-            data = {}
+        data = read_json(self._path, default={}, expected_type=dict)
         self._data = _ensure_keys(data)
 
     def save(self, user: str = "admin") -> bool:
-        """Escribe caché → disco."""
+        """Escribe caché → disco (escritura atómica)."""
         import datetime as _dt
         try:
             self._data.setdefault('meta', {})
             self._data['meta']['last_modified'] = _dt.datetime.now(_dt.timezone.utc).isoformat()
             self._data['meta']['by'] = user
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            self._path.write_text(
-                json.dumps(self._data, ensure_ascii=False, indent=2),
-                encoding='utf-8',
-            )
+            write_json(self._path, self._data)
             return True
         except Exception:
             return False
@@ -130,23 +127,48 @@ class ConfirmedLinksStore:
     def get_event_groups(self) -> dict:
         return self._data.get('event_groups', {})
 
+    def get_decisions_log(self) -> list:
+        return self._data.get('decisions_log', [])
+
     # ── Escrituras (modifican caché; llamar a save() para persistir) ──────────
+
+    def _log_decision(self, action: str, user: str, **fields) -> None:
+        """
+        Añade una entrada al log cronológico de decisiones (decisions_log).
+
+        Aditivo y de solo lectura para el resto del store: no reemplaza ni
+        reestructura 'same'/'different'/'gramps_links', que siguen siendo la
+        fuente de verdad para su lógica respectiva. Este log solo sirve para
+        reconstruir una cronología legible (bitácora de investigación) y, en
+        el futuro, para calibración de pesos por región.
+        """
+        import datetime as _dt
+        entry = {
+            'action': action,
+            'user': user,
+            'timestamp': _dt.datetime.now(_dt.timezone.utc).isoformat(),
+        }
+        entry.update(fields)
+        self._data.setdefault('decisions_log', []).append(entry)
 
     def confirm_same(self, canon: str, raw: str, user: str = "admin") -> None:
         same = self._data.setdefault('same', {})
         names = same.setdefault(canon, [])
         if raw != canon and raw not in names:
             names.append(raw)
+            self._log_decision('confirm_same', user, canon=canon, raw=raw)
 
     def reject_pair(self, a: str, b: str, user: str = "admin") -> None:
         diff = self._data.setdefault('different', [])
         if [a, b] not in diff and [b, a] not in diff:
             diff.append([a, b])
+            self._log_decision('reject_pair', user, a=a, b=b)
 
     def link_to_gramps(self, name: str, pid: str, pname: str, user: str = "admin") -> None:
         gl = self._data.setdefault('gramps_links', {'confirmed': {}, 'discarded': []})
         existing = gl['confirmed'].get(name, {})
         gl['confirmed'][name] = {'pid': pid, 'name': pname, 'note': existing.get('note', '')}
+        self._log_decision('link_to_gramps', user, name=name, pid=pid, pname=pname)
 
     def set_link_note(self, name: str, note: str) -> None:
         gl = self._data.setdefault('gramps_links', {'confirmed': {}, 'discarded': []})
@@ -163,6 +185,7 @@ class ConfirmedLinksStore:
         discarded = gl.setdefault('discarded', [])
         if name not in discarded:
             discarded.append(name)
+            self._log_decision('discard_gramps_link', user, name=name)
 
     def restore_gramps_link(self, name: str) -> None:
         """Elimina un testigo de la lista de descartados, dejándolo sin decisión."""

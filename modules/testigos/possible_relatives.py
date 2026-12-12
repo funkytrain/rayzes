@@ -106,6 +106,13 @@ class PossibleRelative:
     reviewed: bool = False
     review_result: str = ""            # "confirmed_relative" | "discarded" | ""
 
+    # Tipo de relación de parentesco (opcional, solo cuando review_result ==
+    # "confirmed_relative"). Ver modules/shared/godparent_patterns.py — idea
+    # 11: mide la tasa empírica local de cada tipo de relación entre
+    # padrino/madrina y ahijado, en vez de asumir un patrón fijo.
+    relationship_type: str = ""        # "tio_materno" | "tio_paterno" | "abuelo_materno" |
+                                        # "abuelo_paterno" | "primo" | "otro" | ""
+
     def confidence_rank(self) -> int:
         return _CONFIDENCE_RANK.get(self.confidence, 0)
 
@@ -387,6 +394,7 @@ def possible_relatives_to_dict(relatives: dict[str, PossibleRelative]) -> dict:
             "event_place": r.event_place,
             "reviewed": r.reviewed,
             "review_result": r.review_result,
+            "relationship_type": r.relationship_type,
         }
     return out
 
@@ -419,6 +427,7 @@ def possible_relatives_from_dict(data: dict) -> dict[str, PossibleRelative]:
                 event_place=d.get("event_place", ""),
                 reviewed=bool(d.get("reviewed", False)),
                 review_result=d.get("review_result", ""),
+                relationship_type=d.get("relationship_type", ""),
             )
         except Exception:
             continue

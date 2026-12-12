@@ -21,7 +21,7 @@ Data can be loaded in two ways: by uploading a **GRAMPS XML file** (`.gramps`) e
   - [ADN & Genetics](#adn--genetics)
   - [Migration Intelligence](#migration-intelligence)
   - [Family Completion Engine](#family-completion-engine) *(includes manual Candidate Identification)*
-  - [Investigación — Archive Document Search](#investigación--archive-document-search)
+  - [Investigación — Research Agenda, Archive Search & Research Diary](#investigación--research-agenda-archive-search--research-diary)
   - [Export to GRAMPS (Write-back & API Sync)](#export-to-gramps-write-back)
   - [AI Genealogy Assistant (RAG)](#ai-genealogy-assistant-rag)
   - [Vincular Imágenes (Ecclesiastical Image Linker)](#vincular-imágenes-ecclesiastical-image-linker)
@@ -68,7 +68,7 @@ A green status indicator (`🟢 API: <url>`) confirms the connection. All module
 
 - The password is deleted from memory immediately after the authentication token is obtained — it is never stored in session state
 - The Bearer token lives in browser memory only and is never written to disk
-- If the token expires, reconnect manually (no auto-refresh in the current version)
+- The access token is renewed automatically with Gramps Web's refresh token shortly before it expires; if renewal fails, Rayzes disconnects cleanly and asks you to connect again
 
 **Keeping Gramps Web in sync with Gramps Desktop:**
 
@@ -96,7 +96,7 @@ Gramps 6.0+ includes an official **[Sync addon](https://www.grampsweb.org/admini
 
 ### General (Tree Overview & Data Quality)
 
-This module provides three analytical sub-pages that work directly from the GRAMPS family tree data, focusing on data quality, temporal extremes, and historical enrichment. It is the natural entry point for any research session.
+This module provides four analytical sub-pages that work directly from the GRAMPS family tree data, focusing on data quality, temporal extremes, historical enrichment, and naming patterns. It is the natural entry point for any research session.
 
 ---
 
@@ -119,7 +119,7 @@ Identifies the genealogical and chronological extremes of the tree:
 
 #### Inconsistencias — Data Inconsistency Detector
 
-Automatically scans the entire family tree for logical and biological inconsistencies, grouped into four categories:
+Automatically scans the entire family tree for logical and biological inconsistencies, grouped into five categories:
 
 **A — Problematic Children**
 - Siblings born less than 9 months apart
@@ -143,9 +143,12 @@ Automatically scans the entire family tree for logical and biological inconsiste
 - Duplicate events (two recorded births or two deaths for the same person)
 - Circular ancestry (a person appears as their own ancestor in the pedigree graph)
 
+**E — Onomastics (orientative only)**
+- Baptismal first name does not match the liturgical calendar (santoral) for that day — see [Naming patterns](#patrones-onomásticos--naming-patterns) below for the full explanation of this feature and its deliberate limitations. Always shown at **info** severity, never `warning`/`error`: a non-match is not evidence of a genealogical problem, only a data point worth a second look.
+
 Detection thresholds are derived automatically from the tree's own statistics (P5/P95 percentiles for marriage and parenthood ages), so the analysis adapts to the demographic profile of each dataset.
 
-Each inconsistency is classified with a severity level: **error** (biological impossibility), **warning** (statistically anomalous), or **info** (plausible but noteworthy).
+Each inconsistency is classified with a severity level: **error** (biological impossibility), **warning** (statistically anomalous), or **info** (plausible but noteworthy, orientative).
 
 **Dismissal system**: Any inconsistency can be individually dismissed — marked as a known false positive that should not reappear in future sessions. Dismissed items are stored persistently in `data/dismissed_inconsistencies.json` and are shown in a collapsible section at the bottom of the page, where they can be restored at any time. The CSV export only includes active (non-dismissed) inconsistencies.
 
@@ -191,6 +194,24 @@ The timeline is scoped to a relevant window: it starts **10 years before the ind
 The full timeline can be exported to CSV.
 
 **🤖 AI Historical Summary** *(requires local LLM)*: after the timeline, an expandable panel lets you optionally upload one or more historical PDF or TXT documents about the municipality (e.g. local history books, parish records transcriptions). The AI assistant generates a contextualised narrative of the individual's or family's life, weaving together their personal events with the historical events from the documents. The LLM configuration (URL, model, and inference parameters) is shown directly in the sidebar when this sub-page is active.
+
+---
+
+#### Patrones onomásticos — Naming Patterns
+
+Measures, **within the loaded tree itself**, how often the classic Spanish naming tradition holds: 1st son named after the paternal grandfather, 2nd son after the maternal grandfather, 1st daughter after the paternal grandmother, 2nd daughter after the maternal grandmother.
+
+Unlike a fixed rule of thumb, this page deliberately does **not** assume the tradition applies at any particular rate — historical demography research shows its prevalence varied enormously by region, era, and social class, and there is no single documented percentage that generalises across Spanish parish records. Instead, the page:
+
+- Reconstructs, for every family with two known generations of ancestry, whether each child's given name(s) — including compound names, e.g. *"María Petronila"* or *"Pedro Joseph"* — match the corresponding grandparent, using historical spelling normalisation (Joseph↔José, Ysabel↔Isabel, Cathalina↔Catalina, and similar variants common in 16th–19th century Spanish records)
+- Groups the results **by region** (the child's birth/baptism place)
+- Only reports a compliance rate for a region once it has enough evaluable cases (configurable minimum, default 8) — below that threshold it explicitly says so instead of guessing, and unknown grandparents are excluded from the denominator rather than counted as a broken pattern
+
+**Sidebar control**: minimum number of cases required before a regional rate is shown (3–50, default 8).
+
+**Output**: a global summary (total evaluable cases and overall compliance rate for the loaded tree) plus a sortable table of region × pattern × case count × compliance rate, ordered by sample size so the most statistically meaningful rows are easiest to spot.
+
+> **Note:** measured rates vary widely between real trees and regions — in internal testing against a real multi-parish dataset, the overall rate was around 27%, with individual region/pattern combinations ranging from roughly 12% to 78% depending on sample size. This is expected: it reflects genuine historical variation, not a bug in the detector.
 
 ---
 
@@ -351,6 +372,10 @@ Confidence levels:
 - 🔴 **Very low**: hyper-frequent surname with no additional evidence
 
 Results can be exported to CSV.
+
+**Relationship type on confirmation**: when confirming a candidate as a genuine relative in the Review tab, an optional dropdown lets you record *what kind* of relationship it is (maternal/paternal uncle-aunt, maternal/paternal grandparent, cousin, other). This is entirely optional and never blocks confirmation.
+
+**🧭 Local godparent pattern** *(expander at the top of the Review tab)*: once enough relationships have been annotated with a type **in the same region** (configurable minimum, default 8), the page reports the empirically most common relationship type for that region — e.g. *"In Orihuela, when the witness shares a surname in this position, 65% of confirmed cases turned out to be: maternal uncle/aunt (based on 12 confirmations)"*. Like the naming-pattern feature above, this is measured from your own confirmations in this tree, never assumed — regions with too few annotated confirmations show no suggestion rather than an unreliable one.
 
 ---
 
@@ -744,6 +769,7 @@ For the selected case, shows:
 - A **natural-language narrative** (ES / EN) explaining the evidence: typical marriage age and expected birth range, per-candidate witness matches, temporal and geographic coherence, and a conclusion naming the most probable parent or flagging a tie
 - A candidate table with per-factor scores including F7 (with a breakdown of how many matches came from the orphan's baptism vs. the children's baptisms)
 - **Save to confirmed results** / **Remove saved** buttons: confirmed cases are written to `data/family_completion_results.json` and are automatically picked up by the **Export to GRAMPS** module as notes on the relevant marriage families. Re-running the analysis does not overwrite this file — the batch lives only in the session, and only your manually confirmed cases persist on disk
+- **❌ Reject this candidate** button: marks the top-scoring candidate as explicitly *incorrect*, even though the model ranked it highest. Unlike a normal "not confirmed" case (which simply isn't saved), a rejection is recorded — with its full per-factor scores — in `data/rejected_candidates.json`. This exists because confirmed cases are, by construction, always the top-ranked candidate (the review flow doesn't let you pick a lower-ranked one), so without explicit rejections there is no negative signal anywhere in the data to eventually learn from. Rejecting is optional and reversible (**↩️ Undo rejection**)
 
 **🤖 AI Explanation** *(requires local LLM)*: at the bottom of each detail view, an expandable panel generates a plain-language explanation of why the top candidate is or is not likely the parent — describing the witness evidence, temporal and geographic fit, and suggesting next steps to confirm the filiation. The LLM configuration is shown directly in the Family Completion sidebar.
 
@@ -765,9 +791,43 @@ For the selected case, shows:
 
 ---
 
-### Investigación — Archive Document Search
+### Investigación — Research Agenda, Archive Search & Research Diary
 
-This module automates the discovery of historical documents for witnesses of significant social standing. It scans all confirmed witnesses across the loaded GRAMPS file, identifies those whose event notes classify them as high-ranking or professionally notable, and searches national historical archives on their behalf.
+This module unifies three complementary views for organising ongoing research: a prioritised **task agenda** aggregating findings from every other module, **archive document search** for witnesses of significant social standing, and a **research diary** narrating what has already been decided. It is organised in three tabs: **Agenda de tareas**, **Búsqueda de archivo**, and **Bitácora de investigación**.
+
+---
+
+#### Agenda de tareas — Research Agenda
+
+Aggregates actionable findings from across the app into a single prioritised work queue, so you don't have to visit every module separately to know what to do next:
+
+- **From General**: active (non-dismissed) inconsistencies, and leaf nodes (people with no known parents) whose research feasibility is `possible` given the parish record coverage configured in Extremos del árbol — leaf nodes with `unknown` feasibility (e.g. no record coverage configured yet for their place) are intentionally excluded, since there is nothing actionable to suggest without that data
+- **From Family Completion**: unconfirmed parent candidates above a probability threshold
+- **From Testigos**: witness identity clusters still pending confirmation, weighted by uncertainty
+- **From Identity Resolution**: tree–witness pairs in the "review" probability band
+
+Each task carries a priority (🔴 Critical / 🟡 High / 🟢 Medium), a source module, and a status (`pending` / `in_progress` / `done` / `discarded`) that you can update along with free-text notes and a "source found" field. **Regenerar tareas** re-scans all sources and merges the result with your saved decisions — merging is done by a stable content-based key (not by task ID), so re-running the analysis never resets a status or note you already set, and a task automatically disappears if its underlying finding no longer exists (e.g. the inconsistency was fixed). State persists in `data/research_tasks.json`.
+
+**Filters**: status, source module, priority, and free-text search by person name or task title.
+
+---
+
+#### Bitácora de investigación — Research Diary
+
+Automatically narrates, in plain language, the research decisions already made elsewhere in the app — no separate note-taking required. It reads from the same persisted files other modules already write to and turns them into a readable chronological account:
+
+- **With a recorded date** (most recent first): witness identity confirmations/rejections/tree links (`confirmed_links.json`), and research tasks that have moved out of `pending` status (`research_tasks.json`)
+- **Without a recorded date** (listed separately, not interleaved with the dated entries so as not to imply a false chronology): confirmed parent/mother candidates from Family Completion, and high-confidence (`auto_merge`) tree–witness identity links — these sources don't currently record a per-decision timestamp
+
+A free-text search filters entries by the person or witness name involved. The full diary (dated and undated sections) can be exported to a Markdown file for use as a research log or to share progress with another researcher.
+
+> **Note:** this feature only narrates decisions made *after* it was introduced, plus any prior confirmations that already existed in `confirmed_links.json`/`family_completion_results.json`/`identity_resolution_results.json` at the time — earlier ones simply appear without a date rather than being lost or misdated.
+
+---
+
+#### Búsqueda de archivo — Archive Document Search
+
+This tab automates the discovery of historical documents for witnesses of significant social standing. It scans all confirmed witnesses across the loaded GRAMPS file, identifies those whose event notes classify them as high-ranking or professionally notable, and searches national historical archives on their behalf.
 
 ---
 
@@ -787,7 +847,7 @@ This module automates the discovery of historical documents for witnesses of sig
 
 | Country | Archive | Search type |
 |---------|---------|------------|
-| 🇪🇸 Spain | [PARES](https://pares.mcu.es) (Portal de Archivos Españoles) | Automatic scraping |
+| 🇪🇸 Spain | [PARES](https://pares.cultura.gob.es) (Portal de Archivos Españoles) | Automatic scraping |
 | 🇵🇹 Portugal | [Digitarq](https://digitarq.arquivos.pt) · [FamilySearch PT](https://www.familysearch.org) | Direct link only |
 | 🇫🇷 France | [Archives nationales](https://www.archives-nationales.culture.gouv.fr) · [FranceArchives](https://francearchives.gouv.fr) | Direct link only |
 | 🇩🇪 Germany | [Archivportal-D](https://www.archivportal-d.de) · [Matricula](https://data.matricula-online.eu) | Direct link only |
@@ -1181,6 +1241,8 @@ streamlit run main.py
 
 Open your browser at `http://localhost:8501`.
 
+> **Local only by default.** `.streamlit/config.toml` sets `server.address = "localhost"`, so the app is not reachable from other devices on your network. To open it from a tablet or another computer on your LAN, run `streamlit run main.py --server.address 0.0.0.0` (or change that line) — anyone on the same network will then be able to open it.
+
 On startup you can either:
 
 - **Upload a `.gramps` file** — the standard export format from the [GRAMPS genealogy application](https://gramps-project.org/). Use *Family Trees → Export → GRAMPS XML* inside GRAMPS to generate it.
@@ -1192,15 +1254,16 @@ The following files in `data/` are created and updated automatically as you use 
 
 | File | Purpose |
 |---|---|
-| `confirmed_links.json` | Confirmed/rejected witness identity matches; also feeds confirmation notes in the Export module |
+| `confirmed_links.json` | Confirmed/rejected witness identity matches, possible-relative confirmations (with optional relationship type), and a `decisions_log` of timestamped decisions that feeds the Research Diary; also feeds confirmation notes in the Export module |
 | `note_category_overrides.json` | Manual note category reclassifications |
 | `gen_record_dates.json` | User-defined civil/parish record coverage ranges per place |
 | `dismissed_inconsistencies.json` | Inconsistencies manually dismissed as false positives; dismissed items are excluded from Export tags |
 | `historical/<place>.json` | Historical events uploaded per municipality for the Historical Context sub-page |
-| `family_completion_results.json` | Manually confirmed parent–child candidates from the Family Completion Engine; fed into Export candidate notes |
-| `identity_resolution_results.json` | Scored candidate pairs from the Tree–Witness Identity Resolution page; fed into Export identity resolution notes |
+| `family_completion_results.json` | Manually confirmed parent–child candidates from the Family Completion Engine; fed into Export candidate notes and the Research Diary |
+| `rejected_candidates.json` | Explicitly rejected Family Completion candidates, with their full per-factor scores at the time of rejection — captures negative examples not otherwise present in the data |
+| `identity_resolution_results.json` | Scored candidate pairs from the Tree–Witness Identity Resolution page; fed into Export identity resolution notes and the Research Diary |
 | `archive_findings.json` | Cached historical archive search results per witness (keyed by name + note); produced by the Investigación module and the Superpadrinos archive panel; fed into Export archive source citations |
-| `research_tasks.json` | Research task list from the Investigación module; completed tasks with a found source are fed into Export task notes |
+| `research_tasks.json` | Research task agenda from the Investigación module; completed tasks with a found source are fed into Export task notes and the Research Diary |
 | `rag_index/` | Search index for the AI Assistant (chunks, TF-IDF matrix, optional embeddings, pre-computed statistics); rebuilt automatically when source data changes |
 | `media_linker_registro.json` | Registry of images already linked to GRAMPS by the Vincular Imágenes module; skipped on future scans |
 

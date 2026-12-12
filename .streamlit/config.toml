@@ -1,0 +1,14 @@
+# Configuración de Streamlit para Rayzes.
+# Este archivo SÍ se versiona; .streamlit/secrets.toml (claves de API) sigue ignorado.
+
+[server]
+# Solo accesible desde este ordenador. Sin esto, Streamlit escucha en todas las
+# interfaces y cualquiera en la misma red (wifi de casa, biblioteca…) podría
+# abrir la app y ver o modificar el árbol, los vínculos y los ajustes del LLM.
+# Para usarla desde otro dispositivo de la red local, cambia a "0.0.0.0"
+# (o lanza: streamlit run main.py --server.address 0.0.0.0).
+address = "localhost"
+
+[browser]
+# No enviar estadísticas de uso a Streamlit.
+gatherUsageStats = false

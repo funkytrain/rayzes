@@ -20,10 +20,12 @@ from translations import t, get_lang
 from modules.shared.utils import strip_ns, safe_year as safe_int_year, haversine_km as _haversine_km, normalize_name as _norm_name
 from modules.shared.gramps_parser import parse_gramps as _parse_gramps_shared
 
-DATA_DIR = Path(__file__).parent.parent.parent / "data"
-RECORD_DATES_FILE = DATA_DIR / "gen_record_dates.json"
-DISMISSED_FILE = DATA_DIR / "dismissed_inconsistencies.json"
-HISTORICAL_DIR = DATA_DIR / "historical"
+from modules.shared import paths as _paths
+
+DATA_DIR = _paths.DATA_DIR
+RECORD_DATES_FILE = _paths.RECORD_DATES_FILE
+DISMISSED_FILE = _paths.DISMISSED_INCONSISTENCIES_FILE
+HISTORICAL_DIR = _paths.HISTORICAL_DIR
 
 TODAY_YEAR = 2026
 
@@ -419,10 +421,18 @@ def _person_notes(pid, people_ext):
 # Detección de inconsistencias
 # ============================================================
 
-def detect_inconsistencies(people_ext, families_ext, stats, G=None):
+def detect_inconsistencies(people_ext, families_ext, stats, G=None, baptism_dates=None):
     """
     Detecta errores y anomalías genealógicas. Retorna lista de dicts:
     {pid, name, gramps_id, category, detail, severity}
+
+    baptism_dates: dict opcional {gramps_id: date_iso} — ver
+    modules/shared/santoral.build_baptism_date_map(). Si se proporciona,
+    añade la categoría E (onomástica/santoral), siempre con severidad 'info'
+    (nunca 'warning'/'error': el santoral es orientativo, varía por diócesis
+    y época, y una no-coincidencia no es una anomalía genealógica real).
+    Si se omite, el comportamiento es idéntico al de antes de introducir
+    esta categoría — no afecta a los call sites existentes.
     """
     issues = []
 
@@ -678,6 +688,24 @@ def detect_inconsistencies(people_ext, families_ext, stats, G=None):
         except Exception:
             pass
 
+    # --- E: Onomástica / santoral (orientativa — nunca error/warning) ---
+    if baptism_dates:
+        from modules.shared.santoral import check_name_against_santoral
+        for pid, p in people_ext.items():
+            gramps_id = p.get('id', pid)
+            date_iso = baptism_dates.get(gramps_id)
+            if not date_iso:
+                continue
+            result = check_name_against_santoral(p.get('name', ''), date_iso)
+            if result.coincide is False:
+                saints_str = ' / '.join(result.saints_of_day)
+                add(pid, 'E1_no_santoral_match',
+                    f"Bautizado/a el {date_iso}, cuyo santoral incluye a {saints_str}, "
+                    f"sin coincidencia con el nombre de pila. Orientativo: el santoral varía "
+                    f"por diócesis y época, y el nombre puede deberse a otra tradición "
+                    f"(padrino/madrina, devoción familiar).",
+                    'info')
+
     return issues
 
 
@@ -796,20 +824,14 @@ def extract_dates_from_sources(content_bytes: bytes) -> tuple[dict, dict]:
 # ============================================================
 
 def _load_record_dates() -> dict:
-    try:
-        if RECORD_DATES_FILE.exists():
-            with open(RECORD_DATES_FILE, 'r', encoding='utf-8') as f:
-                return json.load(f)
-    except Exception:
-        pass
-    return {}
+    from modules.shared.json_store import read_json
+    return read_json(RECORD_DATES_FILE, default={}, expected_type=dict)
 
 
 def _save_record_dates(record_dates: dict):
     try:
-        DATA_DIR.mkdir(exist_ok=True)
-        with open(RECORD_DATES_FILE, 'w', encoding='utf-8') as f:
-            json.dump(record_dates, f, ensure_ascii=False, indent=2)
+        from modules.shared.json_store import write_json
+        write_json(RECORD_DATES_FILE, record_dates)
     except Exception as e:
         st.error(f"Error guardando fechas: {e}")
 
@@ -819,20 +841,14 @@ def _dismissed_key(issue: dict) -> str:
 
 
 def _load_dismissed() -> set:
-    try:
-        if DISMISSED_FILE.exists():
-            with open(DISMISSED_FILE, 'r', encoding='utf-8') as f:
-                return set(json.load(f))
-    except Exception:
-        pass
-    return set()
+    from modules.shared.json_store import read_json
+    return set(read_json(DISMISSED_FILE, default=[], expected_type=list))
 
 
 def _save_dismissed(dismissed: set):
     try:
-        DATA_DIR.mkdir(exist_ok=True)
-        with open(DISMISSED_FILE, 'w', encoding='utf-8') as f:
-            json.dump(sorted(dismissed), f, ensure_ascii=False, indent=2)
+        from modules.shared.json_store import write_json
+        write_json(DISMISSED_FILE, sorted(dismissed))
     except Exception as e:
         st.error(f"Error guardando descartadas: {e}")
 
@@ -857,6 +873,18 @@ def _cached_stats(content_bytes: bytes):
     stats = compute_file_statistics(people_ext, families_ext)
     windowed = compute_windowed_stats(people_ext, families_ext)
     return stats, windowed
+
+
+@st.cache_data(show_spinner=False, ttl=3600)
+def _cached_baptism_dates(content_bytes: bytes) -> dict:
+    """{gramps_id: date_iso} de bautismos con fecha completa, para el
+    cotejo con el santoral (categoría E de detect_inconsistencies).
+    Cache separada de _cached_parse_extended porque requiere el GrampsDB
+    completo (con date_iso por evento), no los dicts 'ext' proyectados."""
+    from modules.shared.gramps_parser import parse_gramps
+    from modules.shared.santoral import build_baptism_date_map
+    db = parse_gramps(content_bytes)
+    return build_baptism_date_map(db)
 
 
 # ============================================================
@@ -1258,6 +1286,7 @@ CATEGORY_LABELS = {
     'C5_premarital_birth': 'gen_cat_C5_premarital_birth',
     'D1_duplicate_event': 'gen_cat_D1_duplicate_event',
     'D2_circular_ancestry': 'gen_cat_D2_circular_ancestry',
+    'E1_no_santoral_match': 'gen_cat_E1_no_santoral_match',
 }
 
 GROUP_LABELS = {
@@ -1265,6 +1294,7 @@ GROUP_LABELS = {
     'B': 'B — Anomalías matrimoniales',
     'C': 'C — Inconsistencias cronológicas',
     'D': 'D — Imposibilidades biológicas',
+    'E': 'E — Onomástica (orientativo)',
 }
 
 
@@ -1299,11 +1329,13 @@ def page_inconsistencias(content_bytes):
             people_ext   = st.session_state.get("_gen_api_people_ext", {})
             families_ext = st.session_state.get("_gen_api_families_ext", {})
             stats        = compute_file_statistics(people_ext, families_ext)
+            baptism_dates = {}
         else:
             people_ext, families_ext = _cached_parse_extended(content_bytes)
             stats, _ = _cached_stats(content_bytes)
+            baptism_dates = _cached_baptism_dates(content_bytes)
         G = build_graph(people_ext, families_ext)
-        issues = detect_inconsistencies(people_ext, families_ext, stats, G)
+        issues = detect_inconsistencies(people_ext, families_ext, stats, G, baptism_dates)
 
     # Estadísticas de referencia usadas como umbrales
     with st.expander(t("gen_inc_stats_expander"), expanded=True):
@@ -1827,9 +1859,8 @@ def page_contexto_historico(content_bytes):
                     ]
                     merged = existing_events + new_events
                     merged.sort(key=lambda e: (e.get("year") or 0, e.get("month") or 0))
-                    with open(dest, "w", encoding="utf-8") as f:
-                        json.dump({"place": place_name, "events": merged},
-                                  f, ensure_ascii=False, indent=2)
+                    from modules.shared.json_store import write_json
+                    write_json(dest, {"place": place_name, "events": merged})
                     historical_data = _load_historical_data()
                     st.success(t("gen_ctx_upload_success", place=place_name, n=len(merged)))
             except Exception as e:
@@ -3056,6 +3087,67 @@ def page_identificacion_candidatos(content_bytes):
     _render_ai_candidatos(target_info, results, narrative, content_bytes)
 
 
+def page_onomastics(content_bytes):
+    """
+    Mide, dentro del propio árbol cargado, la tasa de cumplimiento del
+    patrón clásico de nombres de abuelos, agrupada por región (lugar de
+    nacimiento/bautismo del nieto). No asume que el patrón se cumpla en
+    ninguna proporción concreta — solo reporta una tasa cuando hay
+    suficientes casos evaluables, controlado por gen_ono_min_cases.
+    """
+    from modules.shared.onomastics import (
+        compute_regional_naming_stats,
+        find_grandparent_naming_matches,
+    )
+
+    st.title(t("gen_ono_title"))
+    st.caption(t("gen_ono_caption"))
+    st.info(t("gen_ono_disclaimer"))
+
+    min_cases = st.session_state.get("gen_ono_min_cases", 8)
+
+    if content_bytes is None:
+        people_ext   = st.session_state.get("_gen_api_people_ext", {})
+        families_ext = st.session_state.get("_gen_api_families_ext", {})
+    else:
+        people_ext, families_ext = _cached_parse_extended(content_bytes)
+
+    with st.spinner(t("gen_inc_computing")):
+        checks = find_grandparent_naming_matches(people_ext, families_ext)
+        regional_stats = compute_regional_naming_stats(checks, min_cases=min_cases)
+
+    evaluable = [c for c in checks if c.matched is not None]
+    if not evaluable:
+        st.warning(t("gen_ono_no_data"))
+        return
+
+    n_matched_total = sum(1 for c in evaluable if c.matched)
+    st.markdown(t("gen_ono_global_summary", n_evaluable=len(evaluable), rate=n_matched_total / len(evaluable)))
+
+    rows = []
+    n_insufficient = 0
+    for region, by_rule in regional_stats.items():
+        for rule, stat in by_rule.items():
+            if stat.rate is None:
+                n_insufficient += 1
+                continue
+            rows.append({
+                t("gen_ono_col_region"): region,
+                t("gen_ono_col_rule"):   t(f"gen_ono_rule_{rule}"),
+                t("gen_ono_col_n"):      stat.n_evaluable,
+                t("gen_ono_col_rate"):   f"{stat.rate:.0%}",
+            })
+
+    if rows:
+        rows.sort(key=lambda r: (-r[t("gen_ono_col_n")]))
+        st.dataframe(pd.DataFrame(rows), width='stretch', hide_index=True)
+    else:
+        st.warning(t("gen_ono_no_data"))
+
+    if n_insufficient:
+        st.caption(t("gen_ono_insufficient_note", n=n_insufficient))
+
+
 # ============================================================
 # Interfaz pública
 # ============================================================
@@ -3089,15 +3181,17 @@ def render_sidebar():
     st.sidebar.radio(
         t("gen_subpage_selector"),
         [t("gen_subpage_extremos"), t("gen_subpage_inconsistencias"),
-         t("gen_subpage_contexto")],
+         t("gen_subpage_contexto"), t("gen_subpage_onomastics")],
         key='gen_active_subpage_label',
     )
 
     active = st.session_state.get('gen_active_subpage_label', '')
-    if active == t("gen_subpage_contexto"):
+    if active == t("gen_subpage_onomastics"):
         st.sidebar.markdown("---")
-        from modules.rag_assistant.app import render_llm_config_sidebar
-        render_llm_config_sidebar()
+        st.sidebar.number_input(
+            t("gen_ono_min_cases_label"), min_value=3, max_value=50, value=8, step=1,
+            key="gen_ono_min_cases",
+        )
 
 
 def render_page(ctx=None):
@@ -3123,6 +3217,8 @@ def render_page(ctx=None):
         page_inconsistencias(content_bytes)
     elif active == t("gen_subpage_contexto"):
         page_contexto_historico(content_bytes)
+    elif active == t("gen_subpage_onomastics"):
+        page_onomastics(content_bytes)
     else:
         page_extremos(content_bytes)
 

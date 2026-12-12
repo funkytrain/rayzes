@@ -71,34 +71,33 @@ def _year_series(series):
     """Return a Series of int years from GRAMPS date strings (NaN where unparseable)."""
     return series.map(_year_from_date_str).astype('Int64')
 
-BASE_DIR = Path(__file__).resolve().parents[2]
-DATA_DIR = BASE_DIR / "data"
+from modules.shared import paths as _paths
+from modules.shared.diagnostics import report_degraded
+
+BASE_DIR = _paths.BASE_DIR
+DATA_DIR = _paths.DATA_DIR
 WITNESS_CSV  = DATA_DIR / "witnesses_final_bom.csv"
 PLACES_CSV   = DATA_DIR / "places_report_bom.csv"
 NOTES_CSV    = DATA_DIR / "notes_report_bom.csv"
 SUPER_CSV    = DATA_DIR / "superpadrinos_final_bom.csv"
-GRAMPS_PATH  = DATA_DIR / "data.gramps"
-CONFIRMED_PATH               = DATA_DIR / "confirmed_links.json"
-NOTE_CATEGORY_OVERRIDES_PATH   = DATA_DIR / "note_category_overrides.json"
-IDENTITY_RESOLUTION_FILE       = DATA_DIR / "identity_resolution_results.json"
-EN_GRAMPS_OVERRIDES_PATH       = DATA_DIR / "en_gramps_overrides.json"
+GRAMPS_PATH  = _paths.DEFAULT_GRAMPS_FILE
+CONFIRMED_PATH               = _paths.CONFIRMED_LINKS_FILE
+NOTE_CATEGORY_OVERRIDES_PATH   = _paths.NOTE_CATEGORY_OVERRIDES_FILE
+IDENTITY_RESOLUTION_FILE       = _paths.IDENTITY_RESOLUTION_FILE
+EN_GRAMPS_OVERRIDES_PATH       = _paths.EN_GRAMPS_OVERRIDES_FILE
+
+from modules.shared.json_store import read_json, write_json
+from modules.shared.tmp_files import materialize_gramps_bytes
 
 # Almacén tipado para confirmed_links.json — punto único de acceso
 _store = ConfirmedLinksStore(CONFIRMED_PATH)
 
 def load_note_category_overrides() -> dict:
     """Carga correcciones manuales de categoría (texto_nota → categoría)."""
-    if NOTE_CATEGORY_OVERRIDES_PATH.exists():
-        try:
-            return json.loads(NOTE_CATEGORY_OVERRIDES_PATH.read_text(encoding='utf-8'))
-        except Exception:
-            pass
-    return {}
+    return read_json(NOTE_CATEGORY_OVERRIDES_PATH, default={}, expected_type=dict)
 
 def save_note_category_overrides(overrides: dict):
-    NOTE_CATEGORY_OVERRIDES_PATH.write_text(
-        json.dumps(overrides, ensure_ascii=False, indent=2), encoding='utf-8'
-    )
+    write_json(NOTE_CATEGORY_OVERRIDES_PATH, overrides)
 
 import uuid
 from datetime import datetime, timezone as _tz
@@ -149,21 +148,13 @@ def save_confirmations(conf):
 
 def load_en_gramps_overrides() -> dict:
     """Carga overrides manuales de en_gramps desde disco. Clave: 'evento_id|testigo|persona|tipo'."""
-    try:
-        if EN_GRAMPS_OVERRIDES_PATH.exists():
-            return json.loads(EN_GRAMPS_OVERRIDES_PATH.read_text(encoding='utf-8'))
-    except Exception:
-        pass
-    return {}
+    return read_json(EN_GRAMPS_OVERRIDES_PATH, default={}, expected_type=dict)
 
 
 def save_en_gramps_overrides(overrides: dict) -> None:
     """Persiste los overrides de en_gramps en disco."""
     try:
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
-        EN_GRAMPS_OVERRIDES_PATH.write_text(
-            json.dumps(overrides, ensure_ascii=False, indent=2), encoding='utf-8'
-        )
+        write_json(EN_GRAMPS_OVERRIDES_PATH, overrides)
     except Exception as e:
         st.error(f"Error guardando en_gramps_overrides: {e}")
 
@@ -173,17 +164,10 @@ def _en_gramps_row_key(row) -> str:
     return f"{row.get('evento_id','')}|{row.get('testigo','')}|{row.get('persona_mencionada','')}|{row.get('tipo_relacion','')}"
 
 
-# Similarity function (prefer rapidfuzz if available)
-try:
-    from rapidfuzz import fuzz
-    def name_similarity(a,b):
-        if not a or not b: return 0
-        return int(fuzz.token_sort_ratio(str(a), str(b)))
-except Exception:
-    def name_similarity(a,b):
-        a = str(a or "").lower(); b = str(b or "").lower()
-        if not a or not b: return 0
-        return int(SequenceMatcher(None, a, b).ratio() * 100)
+# Helpers puros compartidos con analysis.py (única definición: allí)
+from modules.testigos.analysis import (
+    name_similarity, family_label, build_family_graph, reciprocity_pairs,
+)
 
 def build_canonical_map_from_conf(conf):
     cmap = {}
@@ -311,64 +295,7 @@ def get_active_gramps_path():
         return ss_path
     return None
 
-# ---------------- family_label (robust) ----------------
-def family_label(node, _gramps_id_map=None, _subj_id_map=None, _df=None,
-                 _subj_family_map=None):
-    try:
-        s = str(node)
-        if s.startswith("F:ID:"):
-            pid = s.split("F:ID:")[-1]
-            pid_s = str(pid)
-            if pid_s in ('nan', 'None', ''):
-                return 'Sin asignar'
-            # 1. Mapa familia Gramps (F0015 + apellidos padres) — más informativo
-            if _subj_family_map and pid_s in _subj_family_map:
-                return _subj_family_map[pid_s]
-            # 2. Mapa gramps_id_map (Ixxxx → nombre)
-            gmap = _gramps_id_map or {}
-            if gmap.get(pid_s):
-                return gmap[pid_s]
-            # 3. Mapa subj_id_map (handle → subj_name)
-            smap = _subj_id_map or {}
-            if smap.get(pid_s):
-                return smap[pid_s]
-            # 4. Búsqueda en DataFrame
-            if _df is not None:
-                try:
-                    df_match = _df[_df['subj_id'].astype(str) == pid_s]
-                    if not df_match.empty and df_match.iloc[0].get('subj_name'):
-                        return df_match.iloc[0].get('subj_name')
-                except Exception:
-                    pass
-            return f"(ID:{pid_s})"
-        if s.startswith("F:SN:"):
-            return s.replace("F:SN:", "").strip() or "Family"
-        return s
-    except Exception:
-        return str(node)
-
 # ---------------- Helper analysis functions ----------------
-def build_family_graph(df_in, use_person_id_if_available=True):
-    if 'nx' not in globals() or nx is None:
-        return None
-    G = nx.Graph()
-    for _, r in df_in.iterrows():
-        wit_norm = normalize(r.get('witness_canon') or r.get('witness_raw') or r.get('witness_norm') or "")
-        if not wit_norm:
-            continue
-        wit_raw = r.get('witness_raw') or r.get('witness_canon') or ""
-        if not wit_raw.strip():
-            continue
-        subj_node = f"F:ID:{r.get('subj_id')}" if use_person_id_if_available and r.get('subj_id') else f"F:SN:{(r.get('subj_name') or '').split()[-1] if r.get('subj_name') else ''}"
-        wit_node = f"W:{wit_norm}::{wit_raw}"
-        G.add_node(subj_node, type='family')
-        G.add_node(wit_node, type='witness')
-        if G.has_edge(subj_node, wit_node):
-            G[subj_node][wit_node]['weight'] += 1
-        else:
-            G.add_edge(subj_node, wit_node, weight=1)
-    return G
-
 def build_place_connections(by_witness_map, places_index_map, year_from=0, year_to=9999, min_apps=1, max_km=0.0, fuzzy_threshold=70, max_years=0):
     connections = Counter()
     conn_examples = defaultdict(list)
@@ -421,21 +348,6 @@ def build_place_connections(by_witness_map, places_index_map, year_from=0, year_
                 connections[(p1,p2)] += 1
                 conn_examples[(p1,p2)].append({'witness': wnorm, 'count_p1': cnts[p1], 'count_p2': cnts[p2]})
     return connections, conn_examples
-
-def reciprocity_pairs(df_in, min_count=1):
-    pairs = Counter()
-    for _, r in df_in.iterrows():
-        subj = r.get('subj_id') or normalize(r.get('subj_name') or "")
-        wit = normalize(r.get('witness_canon') or r.get('witness_norm') or "")
-        if not subj or not wit: continue
-        pairs[(str(subj), wit)] += 1
-    res=[]; seen=set()
-    for (a,w),cnt in pairs.items():
-        rev = pairs.get((w,a),0)
-        if rev and (a,w) not in seen and (w,a) not in seen and cnt>=min_count and rev>=min_count:
-            res.append({'entity_a':a,'entity_b':w,'count_ab':int(cnt),'count_ba':int(rev)})
-            seen.add((a,w)); seen.add((w,a))
-    return pd.DataFrame(res)
 
 def generations_compadrazgo(df, max_year_gap=35, min_gap=8, max_results=500):
     """
@@ -682,9 +594,11 @@ def apply_event_confirmations_and_rebuild_witness_canon(df_ref, by_witness_ref):
         if key:
             new_by_witness[key].append(dict(r))
 
-    # Snapshot CSV opcional para depuración externa
+    # Snapshot CSV opcional para depuración externa (en data/tmp, no en la
+    # carpeta desde la que se lanzó la app)
     try:
-        df.to_csv('witnesses_applied_event_groups.csv', index=False, encoding='utf-8-sig')
+        _paths.TMP_DIR.mkdir(parents=True, exist_ok=True)
+        df.to_csv(_paths.TMP_DIR / 'witnesses_applied_event_groups.csv', index=False, encoding='utf-8-sig')
     except Exception:
         pass
 
@@ -1004,9 +918,7 @@ def render_sidebar_upload():
             _shared_bytes = st.session_state.get('shared_gramps_bytes')
             if _shared_bytes:
                 _shared_name = st.session_state.get('shared_gramps_name', 'gramps_web.gramps')
-                _temp_path = BASE_DIR / f"temp_{_shared_name}"
-                _temp_path.write_bytes(_shared_bytes)
-                st.session_state['tst_gramps_xml_path'] = str(_temp_path)
+                st.session_state['tst_gramps_xml_path'] = materialize_gramps_bytes(_shared_bytes, _shared_name)
             else:
                 # Intentar descargar automáticamente desde la API
                 _api_url   = st.session_state.get("gramps_web_url_saved", st.session_state.get("gramps_web_url", "")).rstrip("/")
@@ -1017,9 +929,7 @@ def render_sidebar_upload():
                         with st.sidebar:
                             with st.spinner("Descargando datos del servidor..."):
                                 _dl_bytes = download_gramps_export(_api_url, _api_token)
-                        _temp_path = BASE_DIR / "temp_gramps_web.gramps"
-                        _temp_path.write_bytes(_dl_bytes)
-                        st.session_state['tst_gramps_xml_path'] = str(_temp_path)
+                        st.session_state['tst_gramps_xml_path'] = materialize_gramps_bytes(_dl_bytes, "gramps_web.gramps")
                         st.session_state['shared_gramps_bytes'] = _dl_bytes
                         st.session_state['shared_gramps_name'] = "gramps_web.gramps"
                         st.rerun()
@@ -1040,9 +950,7 @@ def render_sidebar_upload():
                     )
                     if _uploaded:
                         _bytes = _uploaded.read()
-                        _temp_path = BASE_DIR / f"temp_{_uploaded.name}"
-                        _temp_path.write_bytes(_bytes)
-                        st.session_state['tst_gramps_xml_path'] = str(_temp_path)
+                        st.session_state['tst_gramps_xml_path'] = materialize_gramps_bytes(_bytes, _uploaded.name)
                         st.session_state['shared_gramps_bytes'] = _bytes
                         st.session_state['shared_gramps_name'] = _uploaded.name
                         st.rerun()
@@ -1050,11 +958,9 @@ def render_sidebar_upload():
         shared_bytes = st.session_state.get('shared_gramps_bytes')
         shared_name = st.session_state.get('shared_gramps_name', '')
 
-        if shared_bytes and 'tst_gramps_xml_path' not in st.session_state:
-            temp_path = BASE_DIR / f"temp_{shared_name}"
-            with open(temp_path, 'wb') as f:
-                f.write(shared_bytes)
-            st.session_state['tst_gramps_xml_path'] = str(temp_path)
+        if shared_bytes:
+            # Se recalcula en cada ejecución: si cambia el árbol, cambia la ruta.
+            st.session_state['tst_gramps_xml_path'] = materialize_gramps_bytes(shared_bytes, shared_name)
 
         if shared_bytes:
             st.sidebar.success(t("sidebar_gramps_loaded", name=shared_name))
@@ -1065,10 +971,7 @@ def render_sidebar_upload():
             uploaded_file = st.sidebar.file_uploader(t("sidebar_gramps_uploader"), type=['gramps', 'xml'])
             if uploaded_file is not None:
                 file_bytes = uploaded_file.getbuffer().tobytes()
-                temp_path = BASE_DIR / f"temp_{uploaded_file.name}"
-                with open(temp_path, 'wb') as f:
-                    f.write(file_bytes)
-                st.session_state['tst_gramps_xml_path'] = str(temp_path)
+                st.session_state['tst_gramps_xml_path'] = materialize_gramps_bytes(file_bytes, uploaded_file.name)
                 st.session_state['shared_gramps_bytes'] = file_bytes
                 st.session_state['shared_gramps_name'] = uploaded_file.name
                 st.sidebar.success(t("sidebar_gramps_loaded", name=uploaded_file.name))
@@ -1108,19 +1011,7 @@ def render_sidebar():
 
     current_text = st.session_state.get("tst_menu", _menu_options[0])
 
-    # ── Configuración LLM (compartida con RAG assistant) ────────────────────
-    st.sidebar.markdown("---")
-    st.sidebar.markdown(t("sidebar_llm_header"))
-    st.sidebar.text_input(
-        t("sidebar_llm_url"),
-        value=st.session_state.get("rag_llm_base_url", "http://127.0.0.1:9292/v1"),
-        key="rag_llm_base_url",
-    )
-    st.sidebar.text_input(
-        t("sidebar_llm_model"),
-        value=st.session_state.get("rag_llm_model", "qwen3-14b"),
-        key="rag_llm_model",
-    )
+    # La configuración LLM está en el panel común de main.py (modules/shared/llm_settings.py)
     st.session_state['tst_menu_idx'] = _menu_options.index(current_text) if current_text in _menu_options else _menu_default_idx
     st.session_state["tst_active_page"] = _menu_options[st.session_state['tst_menu_idx']]
 
@@ -1256,10 +1147,9 @@ def render_page(ctx=None):
     elif menu == t("menu_identity_resolution"):
         page_identity_resolution(dataset)
 
-    try:
-        save_confirmations(load_confirmations())
-    except Exception:
-        pass
+    # (Antes aquí había save_confirmations(load_confirmations()) en cada render:
+    #  como load() relee el disco, solo reescribía el mismo contenido con una
+    #  marca de tiempo nueva. Cada acción ya guarda explícitamente sus cambios.)
 
 def page_explorar(dataset: WitnessDataset):
     df = dataset.df
@@ -1417,23 +1307,27 @@ def page_mapa(dataset: WitnessDataset):
                                 )
                             ).add_to(m)
                         embed_folium(m, width=1100, height=600)
-                candidates = gramps_index.get(normalize(chosen), [])
+                candidates = dataset.gramps_index.get(chosen_norm, [])
                 st.subheader(t("sub_candidatos_gramps"))
                 if not candidates:
                     st.info(t("empty_gramps"))
                 else:
                     for i,c in enumerate(candidates):
                         st.write(f"{i+1}. {c.get('name')} (ID {c.get('id')})")
-                    idx = st.number_input(t("label_num_candidato"), min_value=0, max_value=len(candidates), value=0)
+                    idx = st.number_input(t("label_num_candidato"), min_value=0, max_value=len(candidates), value=0,
+                                          key="map_cand_idx")
                     if idx>0:
                         cand = candidates[idx-1]
                         if st.button(t("mapa_confirmar"), key="confirm_map"):
-                            st.session_state.setdefault('confirmed_links', {})[normalize(chosen)] = {'witness_name': chosen, 'person_id': cand.get('id'), 'person_name': cand.get('name')}
-                            try:
-                                CONFIRMED_PATH.write_text(json.dumps(st.session_state['tst_confirmed_links'], ensure_ascii=False, indent=2), encoding='utf-8')
-                            except:
-                                pass
-                            st.success(t("guardado"))
+                            # Mismo formato que Resolución de identidad: gramps_links.confirmed
+                            # indexado por el nombre normalizado del testigo. Se recarga el
+                            # store justo antes para no pisar decisiones tomadas en otras páginas.
+                            _store.load()
+                            _store.link_to_gramps(chosen_norm, cand.get('id', ''), cand.get('name', ''), user=USER)
+                            if _store.save(user=USER):
+                                st.success(t("guardado"))
+                            else:
+                                st.error(t("err_guardar_conf", e="write error"))
     elif mode.startswith("3"):
         st.subheader(t("sub_relaciones_lugares"))
         if not connections:
@@ -2001,8 +1895,13 @@ def _render_archive_search_panel(witness_name: str, wit_sorted, ctx=None):
 def _render_archive_result(result):
     """Muestra los documentos encontrados y el resumen del LLM."""
     if result.search_status == "error":
-        st.error(f"{result.error_msg}")
-        return
+        st.error(result.error_msg)
+        if not result.documents:
+            return
+        # Fallo de conexión con el archivo: se muestran igualmente los
+        # enlaces de búsqueda directa para buscar a mano.
+    elif result.error_msg:
+        st.warning(result.error_msg)
 
     if result.llm_summary:
         st.info(f"**{result.llm_summary}**")
@@ -4257,8 +4156,8 @@ def witness_comparison_stats(wit_a: str, wit_b: str, _by_witness: dict, _places_
             events_a, events_b, wit_a, wit_b,
             prior=0.05, places_index=_places_index,
         )
-    except Exception:
-        pass
+    except Exception as _e:
+        report_degraded("Testigos · probabilidad bayesiana de identidad", _e)
 
     return {
         'count_a': sa['count'], 'year_min_a': sa['year_min'], 'year_max_a': sa['year_max'],
@@ -6134,8 +6033,8 @@ def generate_network_html_report(_df, _by_witness: dict, _places_index: dict,
               <thead><tr><th>Familia</th><th>Índice puente</th><th>Padrinos distintos</th><th>Apellidos padrinos</th></tr></thead>
               <tbody>{br_rows}</tbody>
             </table>"""
-    except Exception:
-        pass
+    except Exception as _e:
+        report_degraded("Informe global · familias puente", _e)
 
     html = f"""<!DOCTYPE html>
 <html lang="es">
@@ -6504,8 +6403,8 @@ def page_informe(dataset: WitnessDataset):
                                   <thead><tr><th>{t("informe_html_col_familia")}</th><th>{t("informe_html_col_endo")}</th><th>{t("informe_html_col_div")}</th><th>{t("informe_html_col_eventos")}</th></tr></thead>
                                   <tbody>{rows_e}</tbody>
                                 </table>"""
-                    except Exception:
-                        pass
+                    except Exception as _e:
+                        report_degraded("Informe de testigo · sección de endogamia", _e)
 
                     # Notas clasificadas
                     notes_section = ""
@@ -6550,8 +6449,8 @@ def page_informe(dataset: WitnessDataset):
                                     folium.PolyLine([(c[0], c[1]) for c in coords_w], color='darkblue', weight=2).add_to(m_w)
                                 import io as _io
                                 map_html_str = m_w._repr_html_()
-                        except Exception:
-                            pass
+                        except Exception as _e:
+                            report_degraded("Informe de testigo · mapa", _e)
 
                     # Gráfico Plotly
                     chart_html_str = None
@@ -6562,8 +6461,8 @@ def page_informe(dataset: WitnessDataset):
                             yr_counts = wit_df[wit_df['_year'].str.match(r'^\d{4}$')].groupby('_year').size().reset_index(name='eventos')
                             fig_inf = _px_inf.bar(yr_counts, x='_year', y='eventos', labels={'_year': t("informe_chart_x"), 'eventos': t("informe_chart_y")}, title=t("informe_chart_titulo"))
                             chart_html_str = fig_inf.to_html(include_plotlyjs='cdn', full_html=False)
-                    except Exception:
-                        pass
+                    except Exception as _e:
+                        report_degraded("Informe de testigo · gráfico", _e)
 
                     # Combinar secciones adicionales en stats_dict
                     extra_html = (endo_section_html or '') + notes_section
@@ -6630,8 +6529,8 @@ def page_informe(dataset: WitnessDataset):
                                 'Padrinos únicos': r['padrinos_unicos'],
                                 'Apellidos de padrinos': r['apellidos_padrinos'],
                             }
-                    except Exception:
-                        pass
+                    except Exception as _e:
+                        report_degraded("Informe de familia · endogamia", _e)
 
                     # Mapa
                     fam_map_html = None
@@ -6646,8 +6545,8 @@ def page_informe(dataset: WitnessDataset):
                                     folium.CircleMarker([lt_f, ln_f], radius=6, color='green', fill=True,
                                                         popup=folium.Popup(f"{p_f}<br>{d_f}", max_width=200)).add_to(m_f)
                                 fam_map_html = m_f._repr_html_()
-                        except Exception:
-                            pass
+                        except Exception as _e:
+                            report_degraded("Informe de familia · mapa", _e)
 
                     # Gráfico de padrinos a lo largo del tiempo
                     fam_chart_html = None
@@ -6660,8 +6559,8 @@ def page_informe(dataset: WitnessDataset):
                                                   labels={'_year': t("informe_chart_x"), 'eventos': t("informe_chart_y")},
                                                   title=f'{t("informe_chart_titulo")} — {sel_fam}')
                             fam_chart_html = fig_fam.to_html(include_plotlyjs='cdn', full_html=False)
-                    except Exception:
-                        pass
+                    except Exception as _e:
+                        report_degraded("Informe de familia · gráfico", _e)
 
                     fam_report_html = generate_family_html_report(
                         sel_fam, fam_df, stats_fam,
@@ -6713,6 +6612,7 @@ def page_informe(dataset: WitnessDataset):
 def page_pendientes(dataset: WitnessDataset):
     df = dataset.df
     by_witness = dataset.by_witness
+    places_index = dataset.places_index
     st.header(t("hdr_pendientes"))
     st.markdown(
         "Clusters de nombres similares donde no todos los eventos han sido confirmados. "
@@ -6773,8 +6673,10 @@ def page_pendientes(dataset: WitnessDataset):
                         prior=0.05, places_index=places_index
                     )
                     max_prob = max(max_prob, res.get('probability_same_person', 0.0))
-                except Exception:
-                    pass
+                except Exception as _e:
+                    # Antes se tragaba (p. ej. el NameError de places_index ya
+                    # corregido): todas las prioridades salían iguales sin aviso.
+                    report_degraded("Testigos · pendientes: probabilidad bayesiana", _e)
 
         uncertainty = round(1.0 - max_prob, 3)
         priority_score = round(len(cl_event_ids) * uncertainty, 2)
@@ -6952,7 +6854,8 @@ def _is_plausible_gramps_match(events: list, candidate: dict,
 
     return True
 
-def _cached_candidates(name_thr_val, max_dist_val, gramps_path_val, by_witness_keys):
+def _cached_candidates(name_thr_val, max_dist_val, gramps_path_val, by_witness_keys,
+                       by_witness, places_index):
     """
     Genera y cachea candidatos testigo↔GRAMPS usando session_state.
     by_witness_keys se usa como clave de invalidación de caché.
@@ -7616,7 +7519,11 @@ def find_kinship_with_subject(gramps_person, witness_events, gramps_index_rich):
     ]
 
 
-def page_testigos_arbol():
+def page_testigos_arbol(dataset: WitnessDataset):
+    # Nota: página no enlazada actualmente en el menú de Testigos.
+    by_witness = dataset.by_witness
+    places_index = dataset.places_index
+    gramps_id_map = dataset.gramps_id_map
     st.header(t("hdr_testigos_arbol"))
 
     gramps_path = get_active_gramps_path()
@@ -7648,9 +7555,11 @@ def page_testigos_arbol():
     _cand_cache_key = f"_cand_{name_thr}_{max_dist}_{gramps_path}_{by_witness_keys}"
     if _cand_cache_key not in st.session_state:
         with st.spinner("Calculando candidatos…"):
-            all_candidates = _cached_candidates(name_thr, max_dist, gramps_path, by_witness_keys)
+            all_candidates = _cached_candidates(name_thr, max_dist, gramps_path, by_witness_keys,
+                                                by_witness, places_index)
     else:
-        all_candidates = _cached_candidates(name_thr, max_dist, gramps_path, by_witness_keys)
+        all_candidates = _cached_candidates(name_thr, max_dist, gramps_path, by_witness_keys,
+                                                by_witness, places_index)
 
     # Filtrar ya decididos
     pending = [c for c in all_candidates
@@ -8123,6 +8032,29 @@ def page_posibles_familiares(dataset: WitnessDataset):
     # ── TAB 4: Revisión ──────────────────────────────────────────────────────
     with tab_rev:
         st.subheader(t("pfam_revision_titulo"))
+
+        with st.expander(t("pfam_local_pattern_header"), expanded=False):
+            st.caption(t("pfam_local_pattern_caption"))
+            from modules.shared.godparent_patterns import (
+                compute_regional_godparent_stats, most_likely_relationship,
+            )
+            regional_stats = compute_regional_godparent_stats(display_relatives, min_cases=8)
+            shown_any = False
+            for region, stat in sorted(regional_stats.items(), key=lambda kv: -kv[1].n_annotated):
+                result = most_likely_relationship(regional_stats, region)
+                if result is None:
+                    continue
+                rel_type, rate, n = result
+                st.markdown(t(
+                    "pfam_local_pattern_suggestion",
+                    region=region, rate=rate,
+                    relationship=t(f"pfam_relationship_type_{rel_type}"),
+                    n=n,
+                ))
+                shown_any = True
+            if not shown_any:
+                st.info(t("pfam_local_pattern_no_data"))
+
         pending_items = [
             (eid, r) for eid, r in display_relatives.items()
             if not r.reviewed
@@ -8162,6 +8094,18 @@ def page_posibles_familiares(dataset: WitnessDataset):
                     if r.kinship_label:
                         c3.markdown(f"**{t('pfam_revision_parentesco')}:** {r.kinship_label}")
 
+                    _REL_TYPE_OPTIONS = [
+                        "", "tio_materno", "tio_paterno", "abuelo_materno",
+                        "abuelo_paterno", "primo", "otro",
+                    ]
+                    rel_type_choice = st.selectbox(
+                        t("pfam_relationship_type_label"),
+                        _REL_TYPE_OPTIONS,
+                        format_func=lambda v: t("pfam_relationship_type_none") if v == ""
+                                              else t(f"pfam_relationship_type_{v}"),
+                        key=f"pfam_reltype_{eid}",
+                    )
+
                     col_confirm, col_discard = st.columns(2)
                     if col_confirm.button(
                         t("pfam_revision_confirmar"),
@@ -8170,6 +8114,7 @@ def page_posibles_familiares(dataset: WitnessDataset):
                     ):
                         relatives[eid].reviewed = True
                         relatives[eid].review_result = "confirmed_relative"
+                        relatives[eid].relationship_type = rel_type_choice
                         _save_possible_relatives(relatives)
                         st.success(t("pfam_revision_guardado"))
                         st.rerun()

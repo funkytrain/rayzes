@@ -88,6 +88,93 @@ except ImportError:
         import pandas as _pd
         return _pd.to_datetime(val, errors='coerce')
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Helpers puros compartidos (antes solo existían en testigos/app.py, y las
+# funciones de este módulo que los usaban fallaban con NameError)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def name_similarity(a, b):
+    """Similitud 0-100 entre dos nombres (rapidfuzz token_sort_ratio o SequenceMatcher)."""
+    if not a or not b:
+        return 0
+    if _RAPIDFUZZ_OK:
+        return int(_fuzz.token_sort_ratio(str(a), str(b)))
+    a = str(a).lower(); b = str(b).lower()
+    return int(SequenceMatcher(None, a, b).ratio() * 100)
+
+
+def family_label(node, _gramps_id_map=None, _subj_id_map=None, _df=None,
+                 _subj_family_map=None):
+    try:
+        s = str(node)
+        if s.startswith("F:ID:"):
+            pid = s.split("F:ID:")[-1]
+            pid_s = str(pid)
+            if pid_s in ('nan', 'None', ''):
+                return 'Sin asignar'
+            # 1. Mapa familia Gramps (F0015 + apellidos padres) — más informativo
+            if _subj_family_map and pid_s in _subj_family_map:
+                return _subj_family_map[pid_s]
+            # 2. Mapa gramps_id_map (Ixxxx → nombre)
+            gmap = _gramps_id_map or {}
+            if gmap.get(pid_s):
+                return gmap[pid_s]
+            # 3. Mapa subj_id_map (handle → subj_name)
+            smap = _subj_id_map or {}
+            if smap.get(pid_s):
+                return smap[pid_s]
+            # 4. Búsqueda en DataFrame
+            if _df is not None:
+                try:
+                    df_match = _df[_df['subj_id'].astype(str) == pid_s]
+                    if not df_match.empty and df_match.iloc[0].get('subj_name'):
+                        return df_match.iloc[0].get('subj_name')
+                except Exception:
+                    pass
+            return f"(ID:{pid_s})"
+        if s.startswith("F:SN:"):
+            return s.replace("F:SN:", "").strip() or "Family"
+        return s
+    except Exception:
+        return str(node)
+
+def build_family_graph(df_in, use_person_id_if_available=True):
+    if nx is None:
+        return None
+    G = nx.Graph()
+    for _, r in df_in.iterrows():
+        wit_norm = normalize(r.get('witness_canon') or r.get('witness_raw') or r.get('witness_norm') or "")
+        if not wit_norm:
+            continue
+        wit_raw = r.get('witness_raw') or r.get('witness_canon') or ""
+        if not wit_raw.strip():
+            continue
+        subj_node = f"F:ID:{r.get('subj_id')}" if use_person_id_if_available and r.get('subj_id') else f"F:SN:{(r.get('subj_name') or '').split()[-1] if r.get('subj_name') else ''}"
+        wit_node = f"W:{wit_norm}::{wit_raw}"
+        G.add_node(subj_node, type='family')
+        G.add_node(wit_node, type='witness')
+        if G.has_edge(subj_node, wit_node):
+            G[subj_node][wit_node]['weight'] += 1
+        else:
+            G.add_edge(subj_node, wit_node, weight=1)
+    return G
+
+def reciprocity_pairs(df_in, min_count=1):
+    pairs = Counter()
+    for _, r in df_in.iterrows():
+        subj = r.get('subj_id') or normalize(r.get('subj_name') or "")
+        wit = normalize(r.get('witness_canon') or r.get('witness_norm') or "")
+        if not subj or not wit: continue
+        pairs[(str(subj), wit)] += 1
+    res=[]; seen=set()
+    for (a,w),cnt in pairs.items():
+        rev = pairs.get((w,a),0)
+        if rev and (a,w) not in seen and (w,a) not in seen and cnt>=min_count and rev>=min_count:
+            res.append({'entity_a':a,'entity_b':w,'count_ab':int(cnt),'count_ba':int(rev)})
+            seen.add((a,w)); seen.add((w,a))
+    return pd.DataFrame(res)
+
+
 def _year_series(series):
     """Return a Series of int years from GRAMPS date strings."""
     return series.map(year_from_date_str).astype('Int64')
@@ -990,6 +1077,7 @@ def classify_note(note_text: str, _overrides: dict | None = None) -> str:
 
     # 1. Override manual persiste sobre todo
     if _overrides is None:
+        import streamlit as st
         _overrides = st.session_state.get('note_category_overrides', {})
     if raw in _overrides:
         return _overrides[raw]

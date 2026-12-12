@@ -1,0 +1,18 @@
+# Hooks de pre-commit — https://pre-commit.com/
+# Instalación (una vez, dentro del venv):
+#   pip install -r requirements-dev.txt
+#   pre-commit install
+# Ejecutar a mano sobre todo el proyecto:
+#   pre-commit run --all-files
+#
+# Ruff se instala en el entorno aislado de pre-commit con la versión fijada
+# abajo; las reglas activas están en ruff.toml.
+repos:
+  - repo: local
+    hooks:
+      - id: ruff
+        name: ruff (nombres sin definir, errores de sintaxis)
+        entry: ruff check --force-exclude
+        language: python
+        additional_dependencies: ["ruff==0.17.7"]
+        types_or: [python, pyi]

@@ -38,13 +38,8 @@ class ArchiveSource:
 
 
 def _pares_url(name: str, year_min: int | None = None, year_max: int | None = None) -> str:
-    # PARES usa el parámetro 'nm' para búsqueda de texto libre en el nombre/descripción
-    params: dict = {"nm": name}
-    if year_min:
-        params["anio1"] = str(year_min)
-    if year_max:
-        params["anio2"] = str(year_max)
-    return "https://pares.mcu.es/ParesBusquedas20/catalogo/find?" + urllib.parse.urlencode(params)
+    from modules.testigos.archive_search import build_pares_search_url
+    return build_pares_search_url(name, year_min, year_max)
 
 
 def _digitarq_url(name: str, year_min: int | None = None, year_max: int | None = None) -> str:
@@ -187,7 +182,7 @@ ARCHIVE_SOURCES: dict[str, list[ArchiveSource]] = {
             country_code="es",
             country_name_es="España",
             country_name_en="Spain",
-            url_template="https://pares.mcu.es/ParesBusquedas20/catalogo/find",
+            url_template="https://pares.cultura.gob.es/ParesBusquedas20/catalogo/find",
             search_note_es="Archivo nacional español. Búsqueda automática activa: extrae títulos y enlaces de documentos.",
             search_note_en="Spanish national archive. Automatic search active: extracts document titles and links.",
             can_scrape=True,
@@ -454,7 +449,7 @@ def build_direct_url(source: ArchiveSource, name: str,
         return ""
 
     # Casos especiales con parámetros conocidos
-    if "pares.mcu.es" in base:
+    if "pares.cultura.gob.es" in base or "pares.mcu.es" in base:
         from modules.testigos.archive_search import build_pares_search_url
         return build_pares_search_url(name, year_min, year_max)
     if "digitarq" in base:

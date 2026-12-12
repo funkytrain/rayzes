@@ -29,8 +29,10 @@ from modules.general.app import (
     page_identificacion_candidatos,
 )
 
-DATA_DIR = Path("data")
-RESULTS_FILE = DATA_DIR / "family_completion_results.json"
+from modules.shared import paths as _paths
+
+DATA_DIR = _paths.DATA_DIR
+RESULTS_FILE = _paths.FAMILY_COMPLETION_RESULTS_FILE
 DATA_DIR.mkdir(exist_ok=True)
 
 _PAGE_SIZE = 50
@@ -537,19 +539,14 @@ def filter_results(
 
 def save_confirmed_results(confirmed: list[dict]) -> None:
     """Persiste únicamente los casos confirmados manualmente por el usuario."""
-    with open(RESULTS_FILE, "w", encoding="utf-8") as f:
-        json.dump(confirmed, f, ensure_ascii=False, indent=2)
+    from modules.shared.json_store import write_json
+    write_json(RESULTS_FILE, confirmed)
 
 
 def load_confirmed_results() -> list[dict]:
     """Carga los casos confirmados manualmente. Independiente del batch de análisis."""
-    if not RESULTS_FILE.exists():
-        return []
-    try:
-        with open(RESULTS_FILE, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return []
+    from modules.shared.json_store import read_json
+    return read_json(RESULTS_FILE, default=[], expected_type=list)
 
 
 # ============================================================
@@ -684,9 +681,9 @@ def _render_result_detail(case: dict, db: GrampsDB, people_ext: dict,
         })
     st.dataframe(pd.DataFrame(rows), use_container_width=True)
 
-    # Botones: Guardar / Borrar guardado
+    # Botones: Guardar / Borrar guardado / Rechazar candidato
     case_key = (case.get("orphan_pid"), case.get("marriage_fid"), case.get("role_needed"))
-    btn_save, btn_del = st.columns([2, 2])
+    btn_save, btn_del, btn_reject = st.columns([2, 2, 2])
 
     with btn_save:
         if st.button(t("fce_send_to_export"),
@@ -716,7 +713,59 @@ def _render_result_detail(case: dict, db: GrampsDB, people_ext: dict,
                 save_confirmed_results(confirmed_now)
                 st.success(t("fce_deleted_ok"))
 
+    with btn_reject:
+        _render_reject_top_candidate_button(case, case_key, results)
+
     _render_ai_fce_explanation(case, content_bytes)
+
+
+def _render_reject_top_candidate_button(case: dict, case_key: tuple, results: list) -> None:
+    """
+    Botón para rechazar explícitamente el candidato de mayor probabilidad
+    (top_candidate). Genera un negativo real para la futura calibración
+    local de pesos (idea 5) — hoy Family Completion solo persiste
+    confirmaciones, y el confirmado es siempre el top, así que sin esto no
+    hay ninguna señal de "el modelo se equivocó" que registrar.
+    """
+    from modules.shared.rejected_candidates_store import (
+        add_rejection, is_rejected, load_rejected, remove_rejection, save_rejected,
+    )
+    from modules.shared.utils import normalize_name
+
+    top_name = case.get("top_candidate")
+    if not top_name:
+        return  # sin candidato no hay nada que rechazar
+    top_result = next((r for r in results if r.get("name") == top_name), None)
+    if top_result is None:
+        return
+
+    rejected_path = _paths.REJECTED_CANDIDATES_FILE
+    rejected = load_rejected(rejected_path)
+    already = is_rejected(
+        rejected, orphan_pid=case_key[0], marriage_fid=case_key[1],
+        role_needed=case_key[2], candidate_name=top_name,
+    )
+
+    if already:
+        st.caption(t("fce_already_rejected_note", name=top_name))
+        if st.button(t("fce_undo_reject"), key=f"undo_reject_{case_key[0]}_{case_key[1]}_{case_key[2]}"):
+            updated = remove_rejection(
+                rejected, orphan_pid=case_key[0], marriage_fid=case_key[1],
+                role_needed=case_key[2], candidate_name=top_name,
+            )
+            save_rejected(updated, rejected_path)
+            st.success(t("fce_undo_reject_ok"))
+    else:
+        if st.button(t("fce_reject_candidate"), help=t("fce_reject_help"),
+                     key=f"reject_{case_key[0]}_{case_key[1]}_{case_key[2]}"):
+            region = normalize_name(case.get("marriage_place") or "")
+            updated = add_rejection(
+                rejected, orphan_pid=case_key[0], marriage_fid=case_key[1],
+                role_needed=case_key[2], candidate_name=top_name,
+                candidate_result=top_result, region=region,
+            )
+            save_rejected(updated, rejected_path)
+            st.success(t("fce_rejected_ok"))
 
 
 # ============================================================
@@ -770,9 +819,6 @@ def render_sidebar():
             key="fce_role_filter",
         )
 
-    st.sidebar.markdown("---")
-    from modules.rag_assistant.app import render_llm_config_sidebar
-    render_llm_config_sidebar()
 
 
 # ============================================================
@@ -809,17 +855,13 @@ def render_page(ctx=None):
     if content_bytes is not None:
         _, _, witness_per_ev, fam_mar_ev = _cached_cand_extra(content_bytes)
     else:
+        # Modo Gramps Web API: mismos dicts que _cached_cand_extra, desde la BD ya cargada.
+        # fam_mar_ev: {family_id (gramps_id) → handle del evento de matrimonio}
         witness_per_ev = {ev_h: [w.name for w in ev.witnesses]
-                         for ev_h, ev in override_db.events.items() if ev.witnesses}
-        fam_mar_ev = {}
-        for fam in override_db.families.values():
-            for ref in (override_db.families[fam.handle].child_handles if False else []):
-                pass
-        # fam_mar_ev: {fam_id → marriage_event_handle} — derivado de events por tipo matrimonio
-        _MARRIAGE_T = {"marriage", "matrimonio", "casamiento", "married"}
-        for ev_h, ev in override_db.events.items():
-            if ev.type.lower() in _MARRIAGE_T and ev.subject_handle:
-                pass  # subject_handle es persona, no familia; fam_mar_ev queda vacío para API
+                          for ev_h, ev in db.events.items() if ev.witnesses}
+        fam_mar_ev = {fam.id: fam.marriage_event_handle
+                      for fam in db.families.values()
+                      if getattr(fam, "marriage_event_handle", None)}
 
     config = {
         "fuzzy_thr":     80,

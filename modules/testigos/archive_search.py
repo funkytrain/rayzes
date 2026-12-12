@@ -304,22 +304,29 @@ def parse_llm_json(response: str) -> dict:
 # Búsqueda web simulada / real
 # ─────────────────────────────────────────────────────────────────────────────
 
-_PARES_BASE = "https://pares.mcu.es/ParesBusquedas20/catalogo/find"
+_PARES_HOST = "https://pares.cultura.gob.es"   # pares.mcu.es redirige aquí
+_PARES_BASE = f"{_PARES_HOST}/ParesBusquedas20/catalogo/find"
+_PARES_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:120.0) Gecko/20100101 Firefox/120.0"
+# Nota: PARES responde 429 a User-Agents no de navegador (comprobado 2026-12).
 _BNE_BASE = "https://bvpb.mcu.es/es/consulta/busqueda.do"
 
 
 def build_pares_search_url(name: str, year_min: int | None = None, year_max: int | None = None) -> str:
     """
-    Construye URL de búsqueda PARES usando el parámetro 'nm' (Nombre/descripción),
-    que acepta palabras sueltas y funciona sin requerir campos adicionales.
-    Opcionalmente añade rango de fechas con anio1/anio2.
+    URL de búsqueda en PARES por frase exacta (`fraseExacta`), con rango de fechas.
+
+    Antes se usaban `nm` (un campo oculto del formulario) y `anio1`/`anio2`
+    sueltos: PARES devolvía el formulario vacío y el raspado obtenía siempre
+    0 documentos sin ningún error. El filtro de fechas exige las dos fechas
+    completas (día, mes y año), así que si falta un extremo se completa.
     """
     import urllib.parse
-    params: dict = {"nm": name}
-    if year_min:
-        params["anio1"] = str(year_min)
-    if year_max:
-        params["anio2"] = str(year_max)
+    params: dict = {"fraseExacta": name}
+    if year_min or year_max:
+        y1 = int(year_min or year_max)
+        y2 = int(year_max or year_min)
+        params.update({"dia1": "01", "mes1": "01", "anio1": str(min(y1, y2)),
+                       "dia2": "31", "mes2": "12", "anio2": str(max(y1, y2))})
     return f"{_PARES_BASE}?" + urllib.parse.urlencode(params)
 
 
@@ -335,7 +342,7 @@ def build_bne_search_url(query: str) -> str:
     return f"https://bvpb.mcu.es/es/consulta/busqueda.do?texto={urllib.parse.quote(query)}&tipoForm=B"
 
 
-def build_google_archive_query(query: str, site: str = "pares.mcu.es") -> str:
+def build_google_archive_query(query: str, site: str = "pares.cultura.gob.es") -> str:
     """Construye query de Google limitada a un archivo."""
     return f'site:{site} "{query}"'
 
@@ -349,27 +356,42 @@ def fetch_pares_results(
     """
     Obtiene resultados de PARES scrapeando la página de resultados.
     Usa fraseExacta con el nombre limpio (sin oficio ni fechas) para mayor precisión.
-    Devuelve lista de dicts con title, url, archive. Falla silenciosamente.
+    Devuelve lista de dicts con title, url, archive ([] = PARES respondió sin resultados).
+
+    Lanza RuntimeError si PARES no responde, devuelve un error HTTP o la página
+    no es de resultados: así un fallo no se confunde con "sin documentos" (y no
+    se guarda en caché como búsqueda completada).
     """
     import re
     import html
+    import requests
+
+    url = build_pares_search_url(name, year_min, year_max)
     try:
-        import requests
-
-        url = build_pares_search_url(name, year_min, year_max)
-        resp = requests.get(url, timeout=timeout, headers={
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:120.0) Gecko/20100101 Firefox/120.0"
-        })
+        resp = requests.get(url, timeout=timeout, headers={"User-Agent": _PARES_UA})
         resp.raise_for_status()
+    except requests.RequestException as e:
+        raise RuntimeError(f"PARES no respondió correctamente: {e}") from e
 
-        base = "https://pares.mcu.es"
+    text = resp.text
+    if "description/" not in text and "Resultados de la b" not in text:
+        # Página sin resultados reconocibles: o "0 resultados" legítimo, o PARES
+        # ha cambiado su formato / devuelto el formulario.
+        if re.search(r"no se (?:han )?encontrad|0 resultados|ning[uú]n resultado", text, re.I):
+            return []
+        if "muy elevado de resultados" in text:
+            return []   # búsqueda demasiado amplia: PARES no lista nada
+        raise RuntimeError("PARES devolvió una página que no es de resultados (¿ha cambiado el buscador?)")
+
+    try:
+        base = _PARES_HOST
         results = []
         seen_urls = set()
 
         # Extraer pares href + texto de links a description
         for m in re.finditer(
             r'href="(/ParesBusquedas20/catalogo/description/[^"]+)"[^>]*>(.*?)</a>',
-            resp.text,
+            text,
             re.DOTALL,
         ):
             href, raw_title = m.group(1), m.group(2)
@@ -390,9 +412,8 @@ def fetch_pares_results(
             })
 
         return results[:12]
-
-    except Exception:
-        return []
+    except Exception as e:
+        raise RuntimeError(f"No se pudo interpretar la respuesta de PARES: {e}") from e
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -428,6 +449,11 @@ def search_archive_for_witness(
                                    temperature=temperature, timeout=llm_timeout, provider=provider, api_key=api_key)
 
     ctx = build_search_context(result)
+    # El resultado se reutiliza al reintentar: limpiar lo de la búsqueda anterior
+    # (si no, los documentos se duplicarían y un error viejo seguiría visible).
+    result.documents = []
+    result.error_msg = ""
+    result.llm_summary = ""
 
     # Paso 1: LLM genera queries
     try:
@@ -459,6 +485,8 @@ def search_archive_for_witness(
 
     raw_docs: list[dict] = []
     search_urls: dict[str, str] = {}  # etiqueta → url de búsqueda directa
+    scrape_attempts = 0
+    scrape_errors: list[str] = []     # "Fuente: motivo" de cada raspado fallido
 
     for q in queries[:4]:
         query_text = q.get("texto", "")
@@ -489,14 +517,16 @@ def search_archive_for_witness(
 
         # Si tiene scraping, ejecutarlo
         if source.can_scrape and source.scrape_fn:
+            scrape_attempts += 1
             try:
                 docs = source.scrape_fn(search_name, result.year_min, result.year_max)
                 for d in docs:
                     d["query_used"] = query_text
                     d["archive"] = source.name
                 raw_docs.extend(docs)
-            except Exception:
-                pass
+            except Exception as e:
+                short = source.name.split("—")[0].strip()
+                scrape_errors.append(f"{short}: {e}")
 
     # Añadir enlaces directos para fuentes sin scraping que el LLM no haya mencionado
     for source in sources:
@@ -580,6 +610,22 @@ def search_archive_for_witness(
             )
             result.documents.append(doc)
 
+    # Si TODOS los raspados fallaron y no hay ningún documento, marcar error:
+    # así no se guarda en caché como "buscado, sin resultados" y se puede
+    # reintentar. Los enlaces directos se conservan para que el usuario
+    # pueda buscar a mano. Con fallos parciales, se avisa en error_msg.
+    if scrape_errors and len(scrape_errors) >= scrape_attempts and not raw_docs:
+        result.search_status = "error"
+        result.error_msg = (
+            "No se pudo consultar el archivo (no es que no haya documentos): "
+            + "; ".join(dict.fromkeys(scrape_errors))
+        )
+        return result
+    if scrape_errors:
+        result.error_msg = (
+            f"{len(scrape_errors)} de {scrape_attempts} búsquedas automáticas fallaron: "
+            + "; ".join(dict.fromkeys(scrape_errors))
+        )
     result.search_status = "searched"
     return result
 

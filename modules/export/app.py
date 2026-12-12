@@ -15,13 +15,16 @@ from translations import t
 from modules.shared.gramps_parser import parse_gramps, GrampsDB
 from modules.export.gramps_writer import GrampsWriter
 
-DATA_DIR = Path("data")
-DISMISSED_FILE = DATA_DIR / "dismissed_inconsistencies.json"
-RESULTS_FILE = DATA_DIR / "family_completion_results.json"
-CONFIRMED_LINKS_FILE = DATA_DIR / "confirmed_links.json"
-IDENTITY_RESULTS_FILE = DATA_DIR / "identity_resolution_results.json"
-ARCHIVE_FINDINGS_FILE = DATA_DIR / "archive_findings.json"
-RESEARCH_TASKS_FILE = DATA_DIR / "research_tasks.json"
+from modules.shared import paths as _paths
+from modules.shared.json_store import read_json
+
+DATA_DIR = _paths.DATA_DIR
+DISMISSED_FILE = _paths.DISMISSED_INCONSISTENCIES_FILE
+RESULTS_FILE = _paths.FAMILY_COMPLETION_RESULTS_FILE
+CONFIRMED_LINKS_FILE = _paths.CONFIRMED_LINKS_FILE
+IDENTITY_RESULTS_FILE = _paths.IDENTITY_RESOLUTION_FILE
+ARCHIVE_FINDINGS_FILE = _paths.ARCHIVE_FINDINGS_FILE
+RESEARCH_TASKS_FILE = _paths.RESEARCH_TASKS_FILE
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -35,31 +38,17 @@ def _cached_parse(content_bytes: bytes) -> GrampsDB:
 
 def _load_confirmed_links() -> dict:
     """Carga confirmed_links.json y devuelve gramps_links.confirmed."""
-    try:
-        if CONFIRMED_LINKS_FILE.exists():
-            data = json.loads(CONFIRMED_LINKS_FILE.read_text(encoding='utf-8'))
-            return data.get('gramps_links', {}).get('confirmed', {})
-    except Exception:
-        pass
-    return {}
+    data = read_json(CONFIRMED_LINKS_FILE, {}, dict)
+    confirmed = (data.get('gramps_links') or {}).get('confirmed') or {}
+    return confirmed if isinstance(confirmed, dict) else {}
 
 
 def _load_dismissed() -> set:
-    try:
-        if DISMISSED_FILE.exists():
-            return set(json.loads(DISMISSED_FILE.read_text(encoding='utf-8')))
-    except Exception:
-        pass
-    return set()
+    return set(read_json(DISMISSED_FILE, [], list))
 
 
 def _load_family_completion_results() -> list[dict]:
-    try:
-        if RESULTS_FILE.exists():
-            return json.loads(RESULTS_FILE.read_text(encoding='utf-8'))
-    except Exception:
-        pass
-    return []
+    return read_json(RESULTS_FILE, [], list)
 
 
 def _load_all_inconsistencies(content_bytes: bytes | None, db: GrampsDB | None = None) -> list[dict]:
@@ -102,31 +91,15 @@ def _load_all_inconsistencies(content_bytes: bytes | None, db: GrampsDB | None =
 
 
 def _load_identity_results() -> list[dict]:
-    try:
-        if IDENTITY_RESULTS_FILE.exists():
-            return json.loads(IDENTITY_RESULTS_FILE.read_text(encoding="utf-8"))
-    except Exception:
-        pass
-    return []
+    return read_json(IDENTITY_RESULTS_FILE, [], list)
 
 
 def _load_archive_findings() -> dict:
-    try:
-        if ARCHIVE_FINDINGS_FILE.exists():
-            data = json.loads(ARCHIVE_FINDINGS_FILE.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
-    except Exception:
-        pass
-    return {}
+    return read_json(ARCHIVE_FINDINGS_FILE, {}, dict)
 
 
 def _load_research_tasks() -> list[dict]:
-    try:
-        if RESEARCH_TASKS_FILE.exists():
-            return json.loads(RESEARCH_TASKS_FILE.read_text(encoding="utf-8"))
-    except Exception:
-        pass
-    return []
+    return read_json(RESEARCH_TASKS_FILE, [], list)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

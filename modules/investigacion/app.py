@@ -12,6 +12,8 @@ import dataclasses
 import json
 from pathlib import Path
 
+from typing import TYPE_CHECKING
+
 import streamlit as st
 
 from translations import t
@@ -30,14 +32,18 @@ from modules.investigacion.task_engine import (
 # Constantes
 # ─────────────────────────────────────────────────────────────────────────────
 
-BASE_DIR   = Path(__file__).resolve().parents[2]
-DATA_DIR   = BASE_DIR / "data"
-TASKS_FILE = DATA_DIR / "research_tasks.json"
+from modules.shared import paths as _paths
+from modules.shared.diagnostics import report_degraded
+from modules.shared.json_store import read_json
+
+BASE_DIR   = _paths.BASE_DIR
+DATA_DIR   = _paths.DATA_DIR
+TASKS_FILE = _paths.RESEARCH_TASKS_FILE
 DATA_DIR.mkdir(exist_ok=True)
 
-IDENTITY_RESOLUTION_FILE = DATA_DIR / "identity_resolution_results.json"
-FAMILY_COMPLETION_FILE   = DATA_DIR / "family_completion_results.json"
-DISMISSED_FILE           = DATA_DIR / "dismissed_inconsistencies.json"
+IDENTITY_RESOLUTION_FILE = _paths.IDENTITY_RESOLUTION_FILE
+FAMILY_COMPLETION_FILE   = _paths.FAMILY_COMPLETION_RESULTS_FILE
+DISMISSED_FILE           = _paths.DISMISSED_INCONSISTENCIES_FILE
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -50,31 +56,18 @@ def _cached_parse(content_bytes: bytes):
     return parse_gramps(content_bytes)
 
 
+# read_json aparta los ficheros corruptos y lo avisa en la barra lateral,
+# en vez de devolver "vacío" sin explicación.
 def _load_dismissed_keys() -> set:
-    try:
-        if DISMISSED_FILE.exists():
-            return set(json.loads(DISMISSED_FILE.read_text(encoding='utf-8')))
-    except Exception:
-        pass
-    return set()
+    return set(read_json(DISMISSED_FILE, [], list))
 
 
 def _load_family_completion_results() -> list:
-    try:
-        if FAMILY_COMPLETION_FILE.exists():
-            return json.loads(FAMILY_COMPLETION_FILE.read_text(encoding='utf-8'))
-    except Exception:
-        pass
-    return []
+    return read_json(FAMILY_COMPLETION_FILE, [], list)
 
 
 def _load_identity_resolution_results() -> list:
-    try:
-        if IDENTITY_RESOLUTION_FILE.exists():
-            return json.loads(IDENTITY_RESOLUTION_FILE.read_text(encoding='utf-8'))
-    except Exception:
-        pass
-    return []
+    return read_json(IDENTITY_RESOLUTION_FILE, [], list)
 
 
 def _load_confirmed_pids() -> set:
@@ -151,7 +144,8 @@ def _build_pending_clusters(df, conf_data: dict, threshold: int = 78) -> list:
                 'prioridad':           prioridad,
             })
         return result
-    except Exception:
+    except Exception as e:
+        report_degraded("Investigación · clusters de testigos pendientes", e)
         return []
 
 
@@ -181,13 +175,7 @@ def _regenerate_tasks(content_bytes: bytes) -> None:
         G = build_graph(people_ext, families_ext)
 
         # Record dates
-        record_dates_file = DATA_DIR / "gen_record_dates.json"
-        record_dates = {}
-        if record_dates_file.exists():
-            try:
-                record_dates = json.loads(record_dates_file.read_text(encoding='utf-8'))
-            except Exception:
-                pass
+        record_dates = read_json(_paths.RECORD_DATES_FILE, {}, dict)
 
         dismissed = _load_dismissed_keys()
         general_tasks = generate_tasks_from_general(
@@ -200,8 +188,8 @@ def _regenerate_tasks(content_bytes: bytes) -> None:
             record_dates  = record_dates,
         )
         all_tasks.extend(general_tasks)
-    except Exception:
-        pass
+    except Exception as e:
+        report_degraded("Investigación · tareas de General", e)
 
     # ── Family Completion ─────────────────────────────────────────────────────
     try:
@@ -212,27 +200,31 @@ def _regenerate_tasks(content_bytes: bytes) -> None:
             confirmed_pids= confirmed_pids,
         )
         all_tasks.extend(fc_tasks)
-    except Exception:
-        pass
+    except Exception as e:
+        report_degraded("Investigación · tareas de Completar familias", e)
 
     # ── Testigos (clusters pendientes) ───────────────────────────────────────
     try:
-        tst_df   = st.session_state.get('tst_df_global') or st.session_state.get('df')
+        # Ojo: `df_a or df_b` lanza ValueError con DataFrames (verdad ambigua);
+        # por eso antes las tareas de Testigos nunca se generaban.
+        tst_df = st.session_state.get('tst_df_global')
+        if tst_df is None:
+            tst_df = st.session_state.get('df')
         tst_conf = st.session_state.get('tst_conf', {})
         if tst_df is not None and not tst_df.empty:
             clusters = _build_pending_clusters(tst_df, tst_conf)
             wit_tasks = generate_tasks_from_testigos(clusters)
             all_tasks.extend(wit_tasks)
-    except Exception:
-        pass
+    except Exception as e:
+        report_degraded("Investigación · tareas de Testigos", e)
 
     # ── Identity Resolution ───────────────────────────────────────────────────
     try:
         ir_results = _load_identity_resolution_results()
         ir_tasks   = generate_tasks_from_identity_resolution(ir_results)
         all_tasks.extend(ir_tasks)
-    except Exception:
-        pass
+    except Exception as e:
+        report_degraded("Investigación · tareas de Resolución de identidades", e)
 
     # ── Merge con estado guardado ─────────────────────────────────────────────
     stored   = load_tasks(TASKS_FILE)
@@ -391,6 +383,71 @@ def _render_task_detail(tasks: list[dict], content_bytes: bytes) -> None:
             st.info("El asistente IA no está disponible. Actívalo en la sección 'Asistente IA'.")
 
 
+def _render_diary_tab() -> None:
+    """
+    Bitácora narrativa: agrega en una línea temporal legible las decisiones
+    ya registradas por otros módulos (confirmaciones de testigos, tareas de
+    investigación resueltas, candidatos de filiación confirmados,
+    resoluciones de identidad de alta confianza). No introduce ningún
+    cálculo nuevo — es una vista de solo lectura sobre datos existentes.
+    """
+    from modules.shared.confirmed_links_store import ConfirmedLinksStore
+    from modules.shared.research_diary import build_timeline, filter_timeline_by_name
+
+    st.subheader(t("diary_title"))
+    st.caption(t("diary_caption"))
+
+    confirmed_links_store = ConfirmedLinksStore(_paths.CONFIRMED_LINKS_FILE)
+    confirmed_links_store.load()
+
+    timeline = build_timeline(
+        decisions_log=confirmed_links_store.get_decisions_log(),
+        research_tasks=load_tasks(TASKS_FILE),
+        family_completion_results=_load_family_completion_results(),
+        identity_resolution_results=_load_identity_resolution_results(),
+    )
+
+    search = st.text_input(t("diary_search_placeholder"), key="diary_search")
+    if search:
+        timeline = filter_timeline_by_name(timeline, search)
+
+    if not timeline["dated"] and not timeline["undated"]:
+        st.info(t("diary_no_entries"))
+        return
+
+    if timeline["dated"]:
+        st.markdown(f"**{t('diary_dated_header')}**")
+        for entry in reversed(timeline["dated"]):  # más reciente primero
+            date_label = entry.timestamp[:10] if entry.timestamp else ""
+            st.markdown(f"- `{date_label}` — {entry.summary}")
+
+    if timeline["undated"]:
+        st.markdown("---")
+        st.markdown(f"**{t('diary_undated_header')}**")
+        st.caption(t("diary_undated_caption"))
+        for entry in timeline["undated"]:
+            st.markdown(f"- {entry.summary}")
+
+    md_lines = [f"# {t('diary_title')}", ""]
+    if timeline["dated"]:
+        md_lines.append(f"## {t('diary_dated_header')}")
+        for entry in reversed(timeline["dated"]):
+            date_label = entry.timestamp[:10] if entry.timestamp else ""
+            md_lines.append(f"- `{date_label}` — {entry.summary}")
+        md_lines.append("")
+    if timeline["undated"]:
+        md_lines.append(f"## {t('diary_undated_header')}")
+        for entry in timeline["undated"]:
+            md_lines.append(f"- {entry.summary}")
+    st.download_button(
+        t("diary_export_md_btn"),
+        data="\n".join(md_lines),
+        file_name="bitacora_investigacion.md",
+        mime="text/markdown",
+        key="diary_export_md",
+    )
+
+
 def _update_task(tasks: list[dict], task_id: str, **kwargs) -> None:
     from datetime import datetime, timezone
     for task in tasks:
@@ -454,7 +511,20 @@ def render_page(ctx=None) -> None:
     st.title(t("inv_title"))
     st.caption(t("inv_description"))
 
-    _render_archive_tab()
+    content_bytes = st.session_state.get("shared_gramps_bytes")
+
+    tab_agenda, tab_archive, tab_diary = st.tabs([
+        t("inv_tab_agenda"), t("inv_tab_archive"), t("inv_tab_diary"),
+    ])
+    with tab_agenda:
+        if not content_bytes and not st.session_state.get("gramps_web_connected"):
+            st.info(t("inv_no_file"))
+        else:
+            _render_agenda_tab(content_bytes)
+    with tab_archive:
+        _render_archive_tab()
+    with tab_diary:
+        _render_diary_tab()
 
 
 def _render_agenda_tab(content_bytes: bytes) -> None:
@@ -696,11 +766,20 @@ def _render_archive_tab() -> None:
                 st.caption(t("archive_not_searched_yet"))
 
 
+if TYPE_CHECKING:
+    from modules.testigos.archive_search import WitnessArchiveResult
+
+
 def _render_archive_result_page(result: "WitnessArchiveResult") -> None:
     """Muestra resultado detallado de búsqueda en la página dedicada."""
     if result.search_status == "error":
         st.error(result.error_msg)
-        return
+        if not result.documents:
+            return
+        # Fallo de conexión con el archivo: se muestran igualmente los
+        # enlaces de búsqueda directa para buscar a mano.
+    elif result.error_msg:
+        st.warning(result.error_msg)
 
     if result.llm_summary:
         st.info(result.llm_summary)

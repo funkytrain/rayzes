@@ -293,76 +293,25 @@ def answer_oneshot(
 # Streamlit render functions
 # ─────────────────────────────────────────────────────────────────────────────
 
-_CLAUDE_MODELS = ["claude-sonnet-4-6", "claude-opus-4-8", "claude-haiku-4-5-20251001"]
-_PROVIDER_OPTIONS = ["local", "claude", "openai_remote"]
+def _bind_rag_widget(widget_key: str, target_key: str, default) -> dict:
+    """Persistencia de un ajuste del RAG aunque se cambie de módulo (ver llm_settings)."""
+    st.session_state.setdefault(target_key, default)
+    if widget_key not in st.session_state:
+        st.session_state[widget_key] = st.session_state[target_key]
+
+    def _copy():
+        st.session_state[target_key] = st.session_state[widget_key]
+
+    return {"key": widget_key, "on_change": _copy}
 
 
-def render_llm_config_sidebar() -> None:
+def render_rag_settings_sidebar() -> None:
+    """Ajustes propios del asistente RAG. El proveedor/modelo LLM está en el panel común."""
     st.sidebar.markdown(t("rag_sidebar_header"))
-
-    provider_labels = {
-        "local": t("rag_provider_local"),
-        "claude": t("rag_provider_claude"),
-        "openai_remote": t("rag_provider_openai"),
-    }
-    current_provider = st.session_state.get("rag_llm_provider", "local")
-    if current_provider not in _PROVIDER_OPTIONS:
-        current_provider = "local"
-
-    provider = st.sidebar.selectbox(
-        t("rag_sidebar_provider"),
-        options=_PROVIDER_OPTIONS,
-        index=_PROVIDER_OPTIONS.index(current_provider),
-        format_func=lambda p: provider_labels[p],
-        key="rag_llm_provider",
-    )
-
-    if provider == "local":
-        st.sidebar.text_input(
-            t("rag_sidebar_llm_url"),
-            value=st.session_state.get("rag_llm_base_url", "http://127.0.0.1:9292/v1"),
-            key="rag_llm_base_url",
-        )
-        st.sidebar.text_input(
-            t("rag_sidebar_model"),
-            value=st.session_state.get("rag_llm_model", "qwen3-14b"),
-            key="rag_llm_model",
-        )
-    elif provider == "claude":
-        st.sidebar.text_input(
-            t("rag_sidebar_api_key"),
-            value=st.session_state.get("rag_llm_api_key", ""),
-            type="password",
-            key="rag_llm_api_key",
-        )
-        current_claude_model = st.session_state.get("rag_llm_model", _CLAUDE_MODELS[0])
-        if current_claude_model not in _CLAUDE_MODELS:
-            current_claude_model = _CLAUDE_MODELS[0]
-        st.sidebar.selectbox(
-            t("rag_sidebar_model"),
-            options=_CLAUDE_MODELS,
-            index=_CLAUDE_MODELS.index(current_claude_model),
-            key="rag_llm_model",
-        )
-    else:  # openai_remote
-        st.sidebar.text_input(
-            t("rag_sidebar_api_key"),
-            value=st.session_state.get("rag_llm_api_key", ""),
-            type="password",
-            key="rag_llm_api_key",
-        )
-        st.sidebar.text_input(
-            t("rag_sidebar_model"),
-            value=st.session_state.get("rag_llm_model", "gpt-4o"),
-            key="rag_llm_model",
-        )
-
-    st.sidebar.slider(t("rag_sidebar_topk"), 1, 20, 5, key="rag_top_k")
+    st.sidebar.slider(t("rag_sidebar_topk"), 1, 20, **_bind_rag_widget("_w_rag_top_k", "rag_top_k", 5))
     st.sidebar.slider(
-        t("rag_sidebar_max_tokens"), 512, 8192, 3000, step=256, key="rag_max_ctx_tokens"
-    )
-    st.sidebar.slider(
-        t("rag_sidebar_timeout"), 60, 600, 300, step=30, key="rag_llm_timeout"
+        t("rag_sidebar_max_tokens"), 512, 8192, step=256,
+        **_bind_rag_widget("_w_rag_max_ctx_tokens", "rag_max_ctx_tokens", 3000),
     )
 
 
@@ -388,7 +337,7 @@ def render_sidebar_upload() -> None:
 
 def render_sidebar() -> None:
     st.sidebar.markdown("---")
-    render_llm_config_sidebar()
+    render_rag_settings_sidebar()
 
     st.sidebar.markdown("---")
 
