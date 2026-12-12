@@ -837,9 +837,9 @@ This tab automates the discovery of historical documents for witnesses of signif
 2. **Country detection**: each witness's known places of activity are matched against an index of ~300 historical toponyms covering 9 countries. The module automatically proposes the most likely country of origin. The user can override this at the module level or per witness.
 3. **Archive selection**: based on the detected country, the module selects the appropriate national archive(s). If automatic search is feasible (currently only PARES for Spain), it runs the search pipeline. For all other countries, it generates direct links the user can open manually.
 4. **LLM query generation** *(requires local LLM)*: the assistant generates 2–3 targeted archive search queries in the appropriate language, using the witness's name, notes, probable dates, and places as context.
-5. **Document scraping and evaluation**: for scrapable sources (PARES), the queries are executed and the returned document titles are sent back to the LLM, which scores each one for relevance (0–10) and provides a brief explanation.
+5. **Document scraping and evaluation**: for scrapable sources (PARES), the queries are executed (exact-phrase search restricted to the witness's date range) and the returned document titles are sent back to the LLM, which scores each one for relevance (0–10) and provides a brief explanation. If PARES cannot be reached, the search is shown as an **error** — not as "no documents" — and the direct search links are still offered; if only some queries fail, a warning says how many.
 6. **Result display**: documents are shown with colour-coded relevance badges (high / medium / low) and a summary of why each one may relate to the witness. Direct search links are always included alongside any automatically retrieved results.
-7. **Cache persistence**: all search results are saved to `data/archive_findings.json` keyed by witness name + note, so they survive page reloads and new sessions. A "clear cache" button per witness forces a fresh search.
+7. **Cache persistence**: completed searches are saved to `data/archive_findings.json` keyed by witness name + note, so they survive page reloads and new sessions. Failed searches are not served from the cache, so they can simply be retried. A "clear cache" button per witness forces a fresh search.
 
 ---
 
@@ -876,7 +876,7 @@ This allows the user to investigate a specific witness without navigating to the
 
 #### Configuration
 
-The LLM settings used by the archive search pipeline are the same shared settings as the AI Assistant (provider, API key, model, timeout). Changing the provider in the AI Assistant sidebar also applies here. See the [AI Assistant configuration](#configuration-1) section for the full list of settings and per-provider options.
+The archive search pipeline uses the shared LLM settings from the **🤖 AI assistant (LLM)** sidebar expander (provider, API key, model, timeout). See the [AI Assistant configuration](#configuration-1) section for the full list of settings and per-provider options.
 
 ---
 
@@ -1004,12 +1004,16 @@ The assistant supports three providers, selectable from the sidebar dropdown:
 | Provider | Description |
 |---|---|
 | **Local** (default) | Any OpenAI-compatible local server: [llama-swap](https://github.com/mostlygeek/llama-swap), Ollama, LM Studio, llama.cpp server, etc. No API key required. Privacy-preserving — no data leaves your machine. |
-| **Claude API** | Anthropic's hosted models via the official `anthropic` Python SDK. Requires an [Anthropic API key](https://console.anthropic.com/). Available models: `claude-sonnet-4-6`, `claude-opus-4-8`, `claude-haiku-4-5-20251001`. Embeddings are not available via Claude, so the index always uses TF-IDF retrieval in this mode. |
+| **Claude API** | Anthropic's hosted models via the official `anthropic` Python SDK. Requires an [Anthropic API key](https://console.anthropic.com/). Available models: `claude-opus-5-5` (default), `claude-sonnet-5-5`, `claude-haiku-5-5`. If a request is declined by Claude's safety filters, it is retried automatically on a fallback model (Opus and Sonnet). Embeddings are not available via Claude, so the index always uses TF-IDF retrieval in this mode. |
 | **OpenAI API** | OpenAI's hosted models. Requires an [OpenAI API key](https://platform.openai.com/). Default model: `gpt-4o` (any model name accepted). Embedding-based retrieval is available when the model supports `/v1/embeddings`. |
 
-API keys are stored only in session state (in memory) — they are never written to disk or logs.
+API keys are kept only in memory — they are never written to disk or logs. Instead of typing the key in every session, you can set it as an environment variable (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`) or in `.streamlit/secrets.toml` (git-ignored):
 
-The provider setting is shared across all modules that use AI features (Archive Document Search, Candidate Identification, Family Completion). Changing it in the AI Assistant sidebar applies everywhere immediately.
+```toml
+ANTHROPIC_API_KEY = "sk-ant-..."
+```
+
+The provider is configured once, in the **🤖 AI assistant (LLM)** expander of the sidebar, and applies to every module that uses AI features (AI Assistant, Historical Context, Archive Document Search, Candidate Identification, Family Completion). Provider, models, server URL and timeout — never the keys — are saved to `data/llm_settings.json`, so they survive restarts. The **Test connection** button sends a minimal request to check the configuration.
 
 ---
 
@@ -1048,7 +1052,7 @@ You can upload `.pdf` and `.txt` documents alongside the `.gramps` file (e.g. tr
 
 #### Configuration
 
-All settings are in the sidebar. The available fields change depending on the selected provider:
+Provider settings live in the shared **🤖 AI assistant (LLM)** sidebar expander; Top-K and Max context tokens are specific to the AI Assistant and appear in its own sidebar. The available fields change depending on the selected provider:
 
 **Local provider:**
 
@@ -1061,14 +1065,14 @@ All settings are in the sidebar. The available fields change depending on the se
 
 | Setting | Default | Description |
 |---|---|---|
-| API Key | _(required)_ | Anthropic API key — stored in memory only, never written to disk |
-| Model | `claude-sonnet-4-6` | Select from `claude-sonnet-4-6`, `claude-opus-4-8`, or `claude-haiku-4-5-20251001` |
+| API Key | _(required)_ | Anthropic API key — stored in memory only, never written to disk; can also come from `ANTHROPIC_API_KEY` or `.streamlit/secrets.toml` |
+| Model | `claude-opus-5-5` | Select from `claude-opus-5-5`, `claude-sonnet-5-5`, or `claude-haiku-5-5` |
 
 **OpenAI API:**
 
 | Setting | Default | Description |
 |---|---|---|
-| API Key | _(required)_ | OpenAI API key — stored in memory only, never written to disk |
+| API Key | _(required)_ | OpenAI API key — stored in memory only, never written to disk; can also come from `OPENAI_API_KEY` or `.streamlit/secrets.toml` |
 | Model name | `gpt-4o` | Any OpenAI model name (e.g. `gpt-4o-mini`, `gpt-4-turbo`) |
 
 **Common settings (all providers):**
@@ -1085,7 +1089,7 @@ All settings are in the sidebar. The available fields change depending on the se
 
 **Response timeout** sets the maximum number of seconds the app will wait for the LLM to respond. The default of 300 s accommodates slow or quantized local models. Raise it for very long narrative generation tasks or lower it for fast inference servers. This setting is shared across the standalone AI Assistant and the embedded AI panels in other modules.
 
-> **Shared configuration**: all LLM settings (provider, API key, model, Top-K, Max context tokens, Response timeout) are stored in session state and shared across all modules. Changing them in the AI Assistant sidebar immediately applies to the AI panels in Historical Context, Candidate Identification, and Family Completion.
+> **Shared configuration**: provider, API key, model and response timeout are set once in the **🤖 AI assistant (LLM)** sidebar expander and apply to every module. The model and key are remembered per provider, so switching between Local and Claude does not lose either configuration.
 
 ---
 
@@ -1192,7 +1196,7 @@ For the Historical Context panel, you can additionally upload PDF or TXT documen
 
 ### LLM configuration
 
-All AI settings are shared via session state. You can configure them either in the **AI Assistant sidebar** or directly in the sidebar of whichever module you are currently using — the values are always the same and changes propagate instantly.
+All AI settings are configured in a single place — the **🤖 AI assistant (LLM)** expander in the sidebar, visible from every module. A one-line status under the **Status** panel shows the active provider and model. See [LLM providers](#llm-providers) for details.
 
 ---
 
@@ -1243,6 +1247,10 @@ Open your browser at `http://localhost:8501`.
 
 > **Local only by default.** `.streamlit/config.toml` sets `server.address = "localhost"`, so the app is not reachable from other devices on your network. To open it from a tablet or another computer on your LAN, run `streamlit run main.py --server.address 0.0.0.0` (or change that line) — anyone on the same network will then be able to open it.
 
+The top of the sidebar shows a **Status** panel: the active data source (file name and size, or the Gramps Web server and the minutes left in the session), the number of people in the tree, the configured AI provider, and how many warnings are pending.
+
+If part of a page fails while the rest keeps working (for example, one module's research tasks cannot be generated), a **⚠️ Features with problems** expander appears at the bottom of the sidebar describing what failed; the technical details go to the console. Data files that cannot be read are set aside as `<name>.corrupt-<timestamp>` and reported the same way, instead of being silently treated as empty.
+
 On startup you can either:
 
 - **Upload a `.gramps` file** — the standard export format from the [GRAMPS genealogy application](https://gramps-project.org/). Use *Family Trees → Export → GRAMPS XML* inside GRAMPS to generate it.
@@ -1266,27 +1274,32 @@ The following files in `data/` are created and updated automatically as you use 
 | `research_tasks.json` | Research task agenda from the Investigación module; completed tasks with a found source are fed into Export task notes and the Research Diary |
 | `rag_index/` | Search index for the AI Assistant (chunks, TF-IDF matrix, optional embeddings, pre-computed statistics); rebuilt automatically when source data changes |
 | `media_linker_registro.json` | Registry of images already linked to GRAMPS by the Vincular Imágenes module; skipped on future scans |
+| `llm_settings.json` | Shared AI settings (provider, models, server URL, timeout) — API keys are never stored |
+| `backups/` | Automatic safety copies taken before each restore (`pre_restore_*.zip`, last 10 kept) |
+| `tmp/` | Temporary copies of the loaded tree used by the Testigos module (last 5 kept); safe to delete |
 
-These files persist between sessions.
+These files persist between sessions. Every write is atomic (written to a temporary file and then swapped in), so a crash or a closed window cannot leave a half-written file behind.
 
 ### Backup and restore
 
-A **💾 Backup / Restore** expander is always available at the bottom of the sidebar, regardless of which module is active. It lets you export and import all user data in a single ZIP file — useful when migrating to a new machine or reinstalling the app.
+A **💾 Backup** expander is always available in the sidebar, regardless of which module is active. It exports and imports all your user data in a single ZIP file — useful before risky changes, when migrating to a new machine or when reinstalling the app.
 
-**Export**: click **⬇️ Exportar backup** to download `rayzes_backup.zip`. The archive contains the following files (only those that exist on disk are included):
+**Export**: click **📦 Prepare backup**, then **⬇️ Download backup** to save `rayzes_backup_<date>-<time>.zip`. The archive contains **every `.json` file under `data/`** — confirmations, rejections, research tasks, archive findings, record coverage ranges, historical context per municipality, AI settings, etc. — plus a small manifest. New data files are included automatically, with no list to maintain.
 
-| File included in backup | Purpose |
-|---|---|
-| `confirmed_links.json` | Witness identity confirmations and rejections (manual work, not regenerable) |
-| `note_category_overrides.json` | Manual note category reclassifications |
-| `archive_findings.json` | Cached archive search results (expensive to regenerate — LLM calls) |
-| `family_completion_results.json` | Confirmed parent–child candidates |
-| `identity_resolution_results.json` | Scored tree–witness candidate pairs |
-| `gen_record_dates.json` | Record coverage ranges per place |
+Excluded: the RAG index (`data/rag_index/`, regenerated automatically), `data/backups/`, `data/tmp/`, quarantined `.corrupt-*` files and your `.gramps` tree itself (keep your GRAMPS database backed up with GRAMPS).
 
-The RAG index (`data/rag_index/`) and historical reference data (`data/historical/`) are excluded — they are either regenerated automatically from your `.gramps` file or are part of the application installation.
+**Restore**: upload a previously exported ZIP in the same expander and click **✅ Restore backup**. Before overwriting anything, the current state is saved to `data/backups/pre_restore_<date>.zip` (the last 10 are kept), so a restore can always be undone by restoring that file. Only `.json` files with safe paths inside `data/` are extracted; anything else in the ZIP is ignored and listed in the report shown after the restore.
 
-**Restore**: upload a previously exported `rayzes_backup.zip` using the file picker in the same expander, then click **✅ Restaurar backup**. Only files whose names are in the list above are extracted; any other content in the ZIP is silently ignored. Existing files are overwritten. The app reruns automatically after a successful restore.
+### Development
+
+Lint checks use [Ruff](https://docs.astral.sh/ruff/) (configuration in `ruff.toml`; it catches undefined names and syntax errors). To run them automatically on every commit:
+
+```bash
+pip install -r requirements-dev.txt
+pre-commit install
+```
+
+Run them manually with `ruff check .` or `pre-commit run --all-files`.
 
 ---
 
