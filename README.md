@@ -27,6 +27,7 @@ Data can be loaded in two ways: by uploading a **GRAMPS XML file** (`.gramps`) e
   - [Vincular Imágenes (Ecclesiastical Image Linker)](#vincular-imágenes-ecclesiastical-image-linker)
 - [AI Integration across modules](#ai-integration-across-modules)
 - [Getting Started](#getting-started)
+  - [Interface and theme](#interface-and-theme)
 - [Data Format](#data-format)
 - [Tech Stack](#tech-stack)
 
@@ -39,7 +40,7 @@ Rayzes is designed for genealogical researchers who need to go beyond basic fami
 - **Compadrazgo networks**: Who were the godparents in a community, how often did they appear, and which families did they connect?
 - **Genetic relatedness**: How inbred were historical populations, and which couples shared common ancestors?
 
-All analysis is performed in-browser with no backend server required. A **language selector** (English / Spanish) is available at all times in the sidebar.
+All analysis is performed in-browser with no backend server required. A **language selector** (English / Spanish) is available at all times in the sidebar, together with an icon-based section menu (see [Interface and theme](#interface-and-theme)).
 
 ---
 
@@ -1256,6 +1257,36 @@ On startup you can either:
 - **Upload a `.gramps` file** — the standard export format from the [GRAMPS genealogy application](https://gramps-project.org/). Use *Family Trees → Export → GRAMPS XML* inside GRAMPS to generate it.
 - **Connect to Gramps Web API** — open the **🌐 Gramps Web API** expander in the sidebar, enter your server URL, username, and password, and click *Connect*. Requires a running [Gramps Web](https://www.grampsweb.org/) instance. See the [Data Sources](#data-sources) section for details.
 
+### Interface and theme
+
+- **Section menu**: the sidebar lists the modules with an icon each (General, Testigos, Consanguinidad, ADN, Migración, Completar Familias, Investigación, Exportar, Asistente IA, Vincular Imágenes). Each section has its own URL (for example `/testigos` or `/export`), so you can bookmark it and a page reload keeps you where you were.
+- **Look**: a single light *editorial* theme — warm paper background, dark ink text and a burgundy accent — with Nunito Sans as the font. The fonts are loaded from Google Fonts; offline, the browser falls back to a system sans-serif.
+- **Maps** use OpenStreetMap tiles, which need no API key.
+- **Long lists are paginated**: the lists in *General → Inconsistencias* show 50 rows per page (previous/next buttons above and below each list), so the page stays responsive on large trees.
+
+For contributors, the visual layer is deliberately small and shared:
+
+| File | What it holds |
+|---|---|
+| `.streamlit/config.toml` (`[theme]`) | Colours, font, border radius and sidebar colours |
+| `modules/shared/theme.py` | The few CSS rules the theme cannot express (metric cards, active menu item, buttons…) and the chart palettes (`SEQUENTIAL`, `DIVERGING`, `QUALITATIVE`). Chart colours keep at least 3:1 contrast against the paper background |
+| `modules/shared/ui.py` | Reusable components and `SECTION_ICONS` |
+
+Components in `modules/shared/ui.py`:
+
+```python
+from modules.shared.ui import section_header, card, plotly_chart
+
+section_header("Title", "optional subtitle", icon=":material/map:", level=0)  # 0 page, 1 section, 2 sub-section
+
+with card("Reciprocity", icon=":material/swap_horiz:"):   # bordered block with a header
+    st.dataframe(df)
+
+plotly_chart(fig)   # st.plotly_chart with readable axis/legend colours on the theme
+```
+
+Use these instead of bare `st.title` / `st.header` / `st.subheader` and `st.plotly_chart` so every module keeps the same hierarchy and look.
+
 ### Persistent Data
 
 The following files in `data/` are created and updated automatically as you use the app:
@@ -1332,7 +1363,7 @@ Both sources produce an identical internal data model. The app expects people, f
 
 | Layer | Libraries |
 |---|---|
-| Web UI | Streamlit |
+| Web UI | Streamlit (custom theme and shared components in `modules/shared/`) |
 | Data processing | pandas, numpy |
 | XML parsing | lxml |
 | Graph analysis | networkx, pyvis |
