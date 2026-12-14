@@ -1,0 +1,46 @@
+"""CSS global de Rayzes (estilo sobrio/editorial).
+
+El grueso del aspecto (colores, tipografías, radios) vive en
+``.streamlit/config.toml``. Aquí solo van los retoques que el tema no cubre.
+Se mantiene corto a propósito: depende de selectores estables (data-testid).
+"""
+import streamlit as st
+
+_CSS = """
+<style>
+/* Títulos: filete fino bajo el h1/h2, aire editorial */
+h1 { letter-spacing: -0.01em; padding-bottom: .35rem; border-bottom: 1px solid #D9CFBA; }
+h2, h3 { letter-spacing: -0.005em; }
+
+/* Contenedor principal algo más estrecho de márgenes y con respiro arriba */
+[data-testid="stMainBlockContainer"] { padding-top: 2.5rem; }
+
+/* Métricas como fichas de archivo */
+[data-testid="stMetric"] {
+    background: #F6F0E2; border: 1px solid #D9CFBA; border-left: 3px solid #7A2E2E;
+    border-radius: 4px; padding: .7rem .9rem;
+}
+[data-testid="stMetricLabel"] { text-transform: uppercase; letter-spacing: .06em; font-size: .72rem; }
+
+/* Expanders y contenedores con borde: papel ligeramente más oscuro, sin sombra */
+[data-testid="stExpander"] details { background: #F6F0E2; border-color: #D9CFBA; }
+[data-testid="stVerticalBlockBorderWrapper"] { border-color: #D9CFBA; }
+
+/* Pestañas: subrayado granate en la activa */
+button[data-baseweb="tab"][aria-selected="true"] { color: #7A2E2E; }
+
+/* Botones: sin degradados, borde fino */
+.stButton > button, .stDownloadButton > button { border-radius: 4px; font-weight: 500; }
+.stButton > button p, .stDownloadButton > button p { white-space: nowrap; }
+
+/* Barra lateral: separadores más discretos */
+[data-testid="stSidebar"] hr { border-color: #D2C6AB; margin: .8rem 0; }
+
+/* Tablas / dataframes con borde fino */
+[data-testid="stDataFrame"] { border: 1px solid #D9CFBA; border-radius: 4px; }
+</style>
+"""
+
+
+def inject_theme_css() -> None:
+    st.markdown(_CSS, unsafe_allow_html=True)

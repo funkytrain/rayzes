@@ -3,6 +3,8 @@ import requests as _requests
 from translations import t, set_lang, get_lang, SUPPORTED_LANGS
 
 st.set_page_config(page_title="Rayzes — Genealogía", layout="wide")
+from modules.shared.theme import inject_theme_css
+inject_theme_css()
 
 if "_lang" not in st.session_state:
     st.session_state["_lang"] = "es"
