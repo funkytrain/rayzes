@@ -49,6 +49,7 @@ TRANSLATIONS = {
         "sidebar_fuzzy": "Umbral similitud nombres (%)",
         "sidebar_min_apps": "Mínimo apariciones por pueblo",
         "sidebar_max_dist": "Max distancia (km) para unir pares (0=sin límite)",
+        "sidebar_max_years": "Máx. años entre apariciones para unir pueblos (0=sin límite)",
 
         # ── Menú principal ───────────────────────────────────────────────────
         "menu_explorar": "Explorar",
@@ -1736,6 +1737,7 @@ TRANSLATIONS = {
         "sidebar_fuzzy": "Name similarity threshold (%)",
         "sidebar_min_apps": "Min. appearances per place",
         "sidebar_max_dist": "Max distance (km) to join pairs (0=no limit)",
+        "sidebar_max_years": "Max years between appearances to join places (0=no limit)",
 
         # ── Main menu ─────────────────────────────────────────────────────────
         "menu_explorar": "Explore",
