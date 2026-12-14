@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import streamlit as st
+from modules.shared.ui import plotly_chart as rz_plotly_chart
 import pandas as pd
 
 if TYPE_CHECKING:
@@ -512,7 +513,7 @@ def render_page(ctx=None):
         _render_dispersion_alerts(selected_surnames, dispersion_results)
 
         fig = plot_surname_migration_map(trajectories, selected_surnames, show_lines=show_lines)
-        st.plotly_chart(fig, use_container_width=True)
+        rz_plotly_chart(fig, use_container_width=True)
 
         # Tabla de distancias
         st.markdown(f"#### {t('mig_distance_table_title')}")
@@ -732,7 +733,7 @@ def _render_lineage_tab(db: GrampsDB, historical_data: dict, show_lines: bool):
                     name=t("mig_historical_events"),
                 ))
 
-        st.plotly_chart(fig, use_container_width=True)
+        rz_plotly_chart(fig, use_container_width=True)
 
     if unmapped:
         label = t("geo_ancestors_no_coords") if _has_key("geo_ancestors_no_coords") else "Ancestros sin coordenadas"

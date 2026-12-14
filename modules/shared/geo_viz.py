@@ -2,8 +2,8 @@ import math
 from collections import defaultdict
 
 GEN_COLORS = [
-    '#e6194b', '#f58231', '#ffe119', '#3cb44b', '#42d4f4',
-    '#4363d8', '#911eb4', '#a9a9a9', '#f032e6', '#bfef45', '#fabed4', '#aaffc3'
+    '#e6194b', '#d9690f', '#b8860b', '#2e8b3e', '#1c8fb0',
+    '#4363d8', '#911eb4', '#6b6b6b', '#c21fb5', '#6a8f10', '#c2506f', '#2a9d6f'
 ]
 
 

@@ -18,6 +18,9 @@ from modules.shared.utils import (
 from modules.shared.gramps_parser import parse_gramps as _parse_gramps_shared
 from modules.shared.confirmed_links_store import ConfirmedLinksStore
 from modules.testigos.dataset import WitnessDataset, build_witness_dataset
+from modules.shared.ui import section_header, card
+from modules.shared.theme import SEQUENTIAL, DIVERGING, QUALITATIVE
+from modules.shared.ui import plotly_chart as rz_plotly_chart
 
 # Optional libraries (graceful fallback)
 try:
@@ -1154,7 +1157,7 @@ def render_page(ctx=None):
 def page_explorar(dataset: WitnessDataset):
     df = dataset.df
     import re as _re_exp
-    st.header(t("hdr_explorar"))
+    section_header(t("hdr_explorar"), icon=":material/search:")
     df_f = df.copy()
 
     with st.expander(t("explorar_filtros"), expanded=True):
@@ -1228,11 +1231,11 @@ def page_mapa(dataset: WitnessDataset):
     MIN_APPS = dataset.min_apps
     MAX_DIST = dataset.max_dist
     MAX_YEARS = dataset.max_years
-    st.header(t("hdr_mapa"))
+    section_header(t("hdr_mapa"), icon=":material/map:")
     connections, conn_examples = build_place_connections(by_witness, places_index, year_from=YEAR_FROM, year_to=YEAR_TO, min_apps=MIN_APPS, max_km=MAX_DIST, fuzzy_threshold=FUZZY, max_years=MAX_YEARS)
     mode = MAP_MODE
     if mode.startswith("1"):
-        st.subheader(t("sub_migraciones"))
+        section_header(t("sub_migraciones"), level=2)
 
         # Filtro por categoría de nota (F4)
         map_cat_filter = st.multiselect(
@@ -1278,7 +1281,7 @@ def page_mapa(dataset: WitnessDataset):
                     if coords:
                         center_lat = sum(c[1] for c in coords) / len(coords)
                         center_lon = sum(c[2] for c in coords) / len(coords)
-                        m = folium.Map(location=[center_lat, center_lon], zoom_start=8, tiles="CartoDB positron")
+                        m = folium.Map(location=[center_lat, center_lon], zoom_start=8, tiles="OpenStreetMap")
                         # AntPath animado para mostrar dirección temporal
                         try:
                             from folium.plugins import AntPath
@@ -1308,7 +1311,7 @@ def page_mapa(dataset: WitnessDataset):
                             ).add_to(m)
                         embed_folium(m, width=1100, height=600)
                 candidates = dataset.gramps_index.get(chosen_norm, [])
-                st.subheader(t("sub_candidatos_gramps"))
+                section_header(t("sub_candidatos_gramps"), level=2)
                 if not candidates:
                     st.info(t("empty_gramps"))
                 else:
@@ -1329,7 +1332,7 @@ def page_mapa(dataset: WitnessDataset):
                             else:
                                 st.error(t("err_guardar_conf", e="write error"))
     elif mode.startswith("3"):
-        st.subheader(t("sub_relaciones_lugares"))
+        section_header(t("sub_relaciones_lugares"), level=2)
         if not connections:
             st.info(t("empty_conexiones"))
             return
@@ -1370,7 +1373,7 @@ def page_mapa(dataset: WitnessDataset):
                 lons = [float(v['lon']) for v in valid_places]
                 m = folium.Map(
                     location=[sum(lats)/len(lats), sum(lons)/len(lons)],
-                    zoom_start=8, tiles="CartoDB positron"
+                    zoom_start=8, tiles="OpenStreetMap"
                 )
                 # Escala de color y grosor según count
                 counts = [r['count'] for _, r in df_pairs.head(200).iterrows()]
@@ -1461,7 +1464,7 @@ def page_mapa(dataset: WitnessDataset):
         st.markdown(t("analisis_tabla_relaciones"))
         st.dataframe(df_pairs[['from','to','count','distance_km','example_witnesses']].head(500), use_container_width=True)
     elif mode.startswith("4"):
-        st.subheader(t("sub_centros_atraccion"))
+        section_header(t("sub_centros_atraccion"), level=2)
         if not connections:
             st.info(t("empty_datos"))
             return
@@ -1475,7 +1478,7 @@ def page_mapa(dataset: WitnessDataset):
         rows = [{'place':p,'count':c,'connections':"; ".join([f"{dst}({cnt})" for dst,cnt in conn_detail[p]])} for p,c in items]
         st.dataframe(pd.DataFrame(rows), use_container_width=True)
     elif mode.startswith("5"):
-        st.subheader(t("sub_clusters_dbscan"))
+        section_header(t("sub_clusters_dbscan"), level=2)
         try:
             from sklearn.cluster import DBSCAN
             import numpy as np
@@ -1533,7 +1536,7 @@ def page_mapa(dataset: WitnessDataset):
         else:
             st.info(t("err_folium_clusters"))
     elif mode.startswith("7"):
-        st.subheader(t("sub_padrinos_km"))
+        section_header(t("sub_padrinos_km"), level=2)
         max_km_mov = st.number_input(t("label_descartar_km"), value=0.0, min_value=0.0)
         results = []
         for w, events in by_witness.items():
@@ -1572,7 +1575,7 @@ def page_mapa(dataset: WitnessDataset):
                 folium.PolyLine([(float(i1['lat']), float(i1['lon'])), (float(i2['lat']), float(i2['lon']))], color='red', weight=2, tooltip=f"{row['witness']} {row['km']:.1f} km").add_to(m)
             embed_folium(m, width=1100, height=600)
     elif mode.startswith("9"):
-        st.subheader(t("sub_pares_conectados"))
+        section_header(t("sub_pares_conectados"), level=2)
         if not connections:
             st.info(t("empty_pares"))
             return
@@ -1599,7 +1602,7 @@ def page_grafo(dataset: WitnessDataset):
     gramps_index = dataset.gramps_index
     gramps_id_map = dataset.gramps_id_map
     subj_id_map = dataset.subj_id_map
-    st.header(t("hdr_grafo"))
+    section_header(t("hdr_grafo"), icon=":material/hub:")
     df_f = df.copy()
     max_graph_nodes = st.sidebar.number_input(t("grafo_max_nodos"), min_value=50, max_value=800, value=300)
     if nx is None or Network is None:
@@ -1633,7 +1636,7 @@ def page_grafo(dataset: WitnessDataset):
         bw = {n: 0.0 for n in G_full.nodes()}
     bridge = sorted([(n, bw.get(n, 0.0)) for n in bw if str(n).startswith("W:")], key=lambda x: -x[1])[:200]
     bridge = [(str(n).split("::")[-1] if "::" in str(n) else str(n), round(v, 6)) for n, v in bridge]
-    st.subheader(t("sub_top_puentes"))
+    section_header(t("sub_top_puentes"), level=2)
     st.dataframe(pd.DataFrame(bridge, columns=[t("grafo_col_testigo"), 'betweenness']), use_container_width=True)
 
     net = Network(height="700px", width="100%", notebook=False)
@@ -1917,7 +1920,7 @@ def _render_archive_result(result):
         st.markdown(f"**{t('archive_docs_found', n=len(verified))}**")
         for doc in verified:
             score_pct = int(doc.relevance_score * 100)
-            color = "#2e7d32" if score_pct >= 70 else ("#f57c00" if score_pct >= 40 else "#c62828")
+            color = "#2e7d32" if score_pct >= 70 else ("#b45309" if score_pct >= 40 else "#c62828")
             badge = f'<span style="background:{color};color:white;padding:2px 8px;border-radius:10px;font-size:0.8em">{score_pct}%</span>'
             st.markdown(
                 f"{badge} **[{doc.title}]({doc.url})**  \n"
@@ -1940,7 +1943,7 @@ def page_superpadrinos(dataset: WitnessDataset):
     subj_id_map = dataset.subj_id_map
     df_notes = dataset.df_notes
     df_super = dataset.df_super
-    st.header(t("hdr_superpadrinos"))
+    section_header(t("hdr_superpadrinos"), icon=":material/star:")
     col_wit = 'witness_canon' if 'witness_canon' in df.columns else 'witness_raw'
     if 'witness_canon' in df.columns:
         sup = df['witness_canon'].value_counts().reset_index(); sup.columns = ['witness', 'appearances']
@@ -1977,7 +1980,7 @@ def page_superpadrinos(dataset: WitnessDataset):
 
     # Panel de perfil de testigo (F2)
     st.markdown("---")
-    st.subheader(t("sub_perfil_testigo"))
+    section_header(t("sub_perfil_testigo"), level=2)
     wit_options = [""] + list(sup_df['witness'].head(300).astype(str))
     sel_wit = st.selectbox(t("super_sel_testigo"), wit_options, key="super_wit_profile")
     if sel_wit:
@@ -1985,7 +1988,7 @@ def page_superpadrinos(dataset: WitnessDataset):
 
         # Exportar informe HTML del testigo seleccionado
         st.markdown("---")
-        st.subheader(t("sub_exportar_informe"))
+        section_header(t("sub_exportar_informe"), level=2)
         if st.button(t("super_export_html"), key="super_export_html"):
             col_w = 'witness_canon' if 'witness_canon' in df.columns else 'witness_raw'
             wit_events_df_sup = df[df[col_w].astype(str) == sel_wit].copy()
@@ -2033,7 +2036,7 @@ def page_superpadrinos(dataset: WitnessDataset):
                         pass
                 if coords_sup:
                     m_sup = folium.Map(location=[coords_sup[0][0], coords_sup[0][1]], zoom_start=9,
-                                       tiles='CartoDB positron')
+                                       tiles='OpenStreetMap')
                     folium.PolyLine(
                         [(c[0], c[1]) for c in coords_sup], color='darkred', weight=2
                     ).add_to(m_sup)
@@ -2085,7 +2088,7 @@ def page_superpadrinos(dataset: WitnessDataset):
 
 def page_notas(dataset: WitnessDataset):
     df = dataset.df
-    st.header(t("hdr_notas"))
+    section_header(t("hdr_notas"), icon=":material/sticky_note_2:")
     notes_df = df[df['note'].notna() & (df['note'] != "")].copy()
     if notes_df.empty:
         st.info(t("notas_no_hay"))
@@ -2139,7 +2142,7 @@ def page_notas(dataset: WitnessDataset):
     if PLOTLY_OK:
         import plotly.express as _px
         import plotly.graph_objects as _go
-        _colors = _px.colors.qualitative.Set2[:len(cat_counts)]
+        _colors = (QUALITATIVE * 4)[:len(cat_counts)]
         fig_cats = _go.Figure(_go.Bar(
             x=cat_counts.index.tolist(),
             y=cat_counts.values.tolist(),
@@ -2151,7 +2154,7 @@ def page_notas(dataset: WitnessDataset):
             yaxis_title=t("notas_dist_y"),
             showlegend=False,
         )
-        st.plotly_chart(fig_cats, use_container_width=True)
+        rz_plotly_chart(fig_cats, use_container_width=True)
     else:
         st.bar_chart(cat_counts)
 
@@ -3247,74 +3250,74 @@ def page_analisis(dataset: WitnessDataset):
     df_notes = dataset.df_notes
     df_super = dataset.df_super
     CONF = _store.get_all()
-    st.header(t("hdr_analisis"))
-    st.subheader(t("sub_reciprocidad"))
-    minc = st.number_input(t("analisis_min_reciproco"), value=1, min_value=1)
-    df_rec = reciprocity_pairs(df, min_count=minc)
-    if df_rec.empty:
-        st.info(t("analisis_no_reciprocidad"))
-    else:
-        st.dataframe(df_rec, use_container_width=True)
-    st.subheader(t("sub_generaciones"))
-    maxgap = st.number_input(t("analisis_max_generaciones"), value=30, min_value=10, max_value=80)
-    gen_df = generations_compadrazgo(df, max_year_gap=int(maxgap))
-    if gen_df.empty:
-        st.info(t("analisis_no_generaciones"))
-    else:
-        st.dataframe(gen_df, use_container_width=True)
-    st.subheader(t("sub_estabilidad"))
-    stab = stability_mobility_stats(by_witness, places_index)
-    if stab.empty:
-        st.info(t("empty_datos"))
-    else:
-        stab['class'] = stab.apply(lambda r: t("analisis_clase_estable") if r['avg_km']<10 and r['unique_places']<=2 else (t("analisis_clase_movil") if r['avg_km']>50 or r['unique_places']>5 else t("analisis_clase_moderado")), axis=1)
-        max_span = int(stab['span_years'].max()) if not stab.empty else 300
-        max_km = float(stab['avg_km'].max()) if not stab.empty else 1000.0
-        fc1, fc2 = st.columns(2)
-        with fc1:
-            filter_span = st.slider(t("analisis_filtrar_span"), 0, max_span, max_span, key="stab_span")
-        with fc2:
-            filter_km = st.slider(t("analisis_filtrar_km"), 0, int(max_km), int(max_km), key="stab_km")
-        stab_f = stab[(stab['span_years'] <= filter_span) & (stab['avg_km'] <= filter_km)]
-        st.write(t("analisis_mostrando_testigos", n=len(stab_f), total=len(stab)))
-        st.dataframe(stab_f.head(200), use_container_width=True)
-        st.write(stab_f['class'].value_counts())
-    st.subheader(t("sub_apellidos"))
-    st.dataframe(surnames_stats(df).head(200), use_container_width=True)
-    st.subheader(t("sub_roles"))
-    roles_df = role_analysis(df)
-    if roles_df is None or roles_df.empty:
-        st.info(t("analisis_no_roles"))
-    else:
-        st.dataframe(roles_df.head(200), use_container_width=True)
-    st.subheader(t("sub_panel_estadistico"))
-    total_events = len(df)
-    unique_wits = int(df['witness_canon'].nunique()) if 'witness_canon' in df.columns else int(df['witness_norm'].nunique())
-    st.write(t("label_total_eventos"), total_events)
-    st.write(t("label_testigos_unicos"), unique_wits)
-    try:
-        mobility = stability_mobility_stats(by_witness, places_index)
-        if mobility is None or mobility.empty:
-            st.info(t("analisis_no_movilidad"))
+    section_header(t("hdr_analisis"), icon=":material/analytics:")
+    with card(t("sub_reciprocidad"), icon=":material/swap_horiz:"):
+        minc = st.number_input(t("analisis_min_reciproco"), value=1, min_value=1)
+        df_rec = reciprocity_pairs(df, min_count=minc)
+        if df_rec.empty:
+            st.info(t("analisis_no_reciprocidad"))
         else:
-            st.markdown(t("analisis_top10"))
-            mob_f = mobility[(mobility['span_years'] <= filter_span) & (mobility['avg_km'] <= filter_km)]
-            st.dataframe(mob_f.head(10), use_container_width=True)
-    except Exception as e:
-        st.error(t("analisis_no_movilidad_calc", e=e))
-    st.markdown(t("analisis_top_apellidos"))
-    try:
-        surn = surnames_stats(df)
-        if surn is None or surn.empty:
-            st.info(t("analisis_no_apellidos"))
+            st.dataframe(df_rec, use_container_width=True)
+    with card(t("sub_generaciones"), icon=":material/schedule:"):
+        maxgap = st.number_input(t("analisis_max_generaciones"), value=30, min_value=10, max_value=80)
+        gen_df = generations_compadrazgo(df, max_year_gap=int(maxgap))
+        if gen_df.empty:
+            st.info(t("analisis_no_generaciones"))
         else:
-            st.dataframe(surn.head(20), use_container_width=True)
-    except Exception as e:
-        st.error(t("analisis_error_apellidos", e=e))
+            st.dataframe(gen_df, use_container_width=True)
+    with card(t("sub_estabilidad"), icon=":material/pin_drop:"):
+        stab = stability_mobility_stats(by_witness, places_index)
+        if stab.empty:
+            st.info(t("empty_datos"))
+        else:
+            stab['class'] = stab.apply(lambda r: t("analisis_clase_estable") if r['avg_km']<10 and r['unique_places']<=2 else (t("analisis_clase_movil") if r['avg_km']>50 or r['unique_places']>5 else t("analisis_clase_moderado")), axis=1)
+            max_span = int(stab['span_years'].max()) if not stab.empty else 300
+            max_km = float(stab['avg_km'].max()) if not stab.empty else 1000.0
+            fc1, fc2 = st.columns(2)
+            with fc1:
+                filter_span = st.slider(t("analisis_filtrar_span"), 0, max_span, max_span, key="stab_span")
+            with fc2:
+                filter_km = st.slider(t("analisis_filtrar_km"), 0, int(max_km), int(max_km), key="stab_km")
+            stab_f = stab[(stab['span_years'] <= filter_span) & (stab['avg_km'] <= filter_km)]
+            st.write(t("analisis_mostrando_testigos", n=len(stab_f), total=len(stab)))
+            st.dataframe(stab_f.head(200), use_container_width=True)
+            st.write(stab_f['class'].value_counts())
+    with card(t("sub_apellidos"), icon=":material/badge:"):
+        st.dataframe(surnames_stats(df).head(200), use_container_width=True)
+    with card(t("sub_roles"), icon=":material/theater_comedy:"):
+        roles_df = role_analysis(df)
+        if roles_df is None or roles_df.empty:
+            st.info(t("analisis_no_roles"))
+        else:
+            st.dataframe(roles_df.head(200), use_container_width=True)
+    with card(t("sub_panel_estadistico"), icon=":material/monitoring:"):
+        total_events = len(df)
+        unique_wits = int(df['witness_canon'].nunique()) if 'witness_canon' in df.columns else int(df['witness_norm'].nunique())
+        st.write(t("label_total_eventos"), total_events)
+        st.write(t("label_testigos_unicos"), unique_wits)
+        try:
+            mobility = stability_mobility_stats(by_witness, places_index)
+            if mobility is None or mobility.empty:
+                st.info(t("analisis_no_movilidad"))
+            else:
+                st.markdown(t("analisis_top10"))
+                mob_f = mobility[(mobility['span_years'] <= filter_span) & (mobility['avg_km'] <= filter_km)]
+                st.dataframe(mob_f.head(10), use_container_width=True)
+        except Exception as e:
+            st.error(t("analisis_no_movilidad_calc", e=e))
+        st.markdown(t("analisis_top_apellidos"))
+        try:
+            surn = surnames_stats(df)
+            if surn is None or surn.empty:
+                st.info(t("analisis_no_apellidos"))
+            else:
+                st.dataframe(surn.head(20), use_container_width=True)
+        except Exception as e:
+            st.error(t("analisis_error_apellidos", e=e))
 
     # ── Fase 3: Timeline de apellidos ──────────────────────────────────────
     st.markdown("---")
-    st.subheader(t("sub_timeline_apellidos"))
+    section_header(t("sub_timeline_apellidos"), level=2)
     min_apps_sn = st.slider(t("analisis_min_apps_apellido"), 1, 20, 3, key="sn_min_apps")
     try:
         sn_tl = surname_timeline_analysis(df, min_appearances=min_apps_sn)
@@ -3341,11 +3344,11 @@ def page_analisis(dataset: WitnessDataset):
                         'total_apariciones': t("analisis_primera_aparicion_y"),
                         'años_activo': t("analisis_primera_aparicion_color"),
                     },
-                    color_continuous_scale='Viridis',
+                    color_continuous_scale=SEQUENTIAL,
                 )
                 fig_tl.update_traces(textposition='top center', textfont_size=9)
                 fig_tl.update_layout(height=500)
-                st.plotly_chart(fig_tl, use_container_width=True)
+                rz_plotly_chart(fig_tl, use_container_width=True)
             else:
                 st.warning(t("err_plotly_instalar"))
 
@@ -3367,7 +3370,7 @@ def page_analisis(dataset: WitnessDataset):
                             labels={'periodo': t("analisis_shannon_x"), 'diversidad_shannon': t("analisis_shannon_y")},
                         )
                         fig_div.update_layout(height=350)
-                        st.plotly_chart(fig_div, use_container_width=True)
+                        rz_plotly_chart(fig_div, use_container_width=True)
                     st.dataframe(div_df, use_container_width=True)
             except Exception as e:
                 st.error(t("analisis_error_diversidad", e=e))
@@ -3376,7 +3379,7 @@ def page_analisis(dataset: WitnessDataset):
 
     # ── Fase 2: Padrinos que se casan con la familia ──────────────────────────
     st.markdown("---")
-    st.subheader(t("sub_padrinos_casan"))
+    section_header(t("sub_padrinos_casan"), level=2)
     st.caption(
         "Detecta casos donde un padrino de bautismo aparece posteriormente como cónyuge "
         "en un matrimonio con alguien del mismo apellido que el bautizado. "
@@ -3416,7 +3419,7 @@ def page_analisis(dataset: WitnessDataset):
 
     # ── Fase 1: Orden de nacimiento en padrinazgo ─────────────────────────────
     st.markdown("---")
-    st.subheader(t("sub_orden_nacimiento"))
+    section_header(t("sub_orden_nacimiento"), level=2)
     st.caption(
         "Analiza si los primogénitos reciben padrinos más 'importantes' que los hijos posteriores. "
         "Las familias se detectan heurísticamente: bautizados con el mismo apellido, en el mismo lugar "
@@ -3572,8 +3575,7 @@ def page_analisis(dataset: WitnessDataset):
 
     # ── Endogamia y patrones de padrinos cerrados ──────────────────────────
     st.markdown("---")
-    st.subheader(t("sub_endogamia"))
-    st.caption(t("analisis_endogamia_caption"))
+    section_header(t("sub_endogamia"), t("analisis_endogamia_caption"), level=2)
     try:
         min_ev_endo = st.slider(t("analisis_min_eventos_familia"), 1, 30, 3, key="endo_min_ev")
         endo_cluster = st.checkbox(
@@ -3649,7 +3651,7 @@ def page_analisis(dataset: WitnessDataset):
                         sizeref=_sizeref,
                         sizemin=6,
                         color=endo_df['coef_endogamia'].tolist(),
-                        colorscale='RdYlGn_r',
+                        colorscale=DIVERGING,
                         colorbar=dict(title=t("analisis_endo_scatter_color")),
                         opacity=0.85,
                         line=dict(width=0.5, color='rgba(255,255,255,0.3)'),
@@ -3675,7 +3677,7 @@ def page_analisis(dataset: WitnessDataset):
                     yaxis=dict(title=t("analisis_endo_scatter_y"), rangemode='tozero'),
                     height=500,
                 )
-                st.plotly_chart(fig_endo, use_container_width=True)
+                rz_plotly_chart(fig_endo, use_container_width=True)
 
         st.markdown(t("analisis_reciprocidad"))
         st.caption(t("analisis_pares_caption"))
@@ -3690,8 +3692,7 @@ def page_analisis(dataset: WitnessDataset):
 
     # ── Familias puente — brokers sociales ─────────────────────────────────
     st.markdown("---")
-    st.subheader(t("sub_familias_puente"))
-    st.caption(t("analisis_puentes_caption"))
+    section_header(t("sub_familias_puente"), t("analisis_puentes_caption"), level=2)
     try:
         if nx is None:
             st.warning(t("err_networkx"))
@@ -3755,8 +3756,7 @@ def page_analisis(dataset: WitnessDataset):
 
     # ── Rango social y familias ─────────────────────────────────────────────
     st.markdown("---")
-    st.subheader(t("analisis_rango_titulo"))
-    st.caption(t("analisis_rango_caption"))
+    section_header(t("analisis_rango_titulo"), t("analisis_rango_caption"), level=2)
     try:
         col_r1, col_r2 = st.columns(2)
         with col_r1:
@@ -4203,7 +4203,7 @@ def _render_comparison_map(events_a, events_b, places_index_map, label_a, label_
         return
 
     center = [sum(all_lats) / len(all_lats), sum(all_lons) / len(all_lons)]
-    m = folium.Map(location=center, zoom_start=9, tiles='CartoDB positron')
+    m = folium.Map(location=center, zoom_start=9, tiles='OpenStreetMap')
 
     for color, coords, label in [('blue', coords_a, label_a), ('red', coords_b, label_b)]:
         for lat, lon, fecha, place in coords:
@@ -4250,7 +4250,7 @@ def page_confirmar_coincidencias(dataset: WitnessDataset):
     df = dataset.df
     by_witness = dataset.by_witness
     places_index = dataset.places_index
-    st.header(t("hdr_confirmar"))
+    section_header(t("hdr_confirmar"), icon=":material/task_alt:")
 
     # ── Comparador de dos testigos ──────────────────────────────────────────
     with st.expander(t("analisis_comparar_testigos"), expanded=False):
@@ -4555,7 +4555,7 @@ def page_confirmar_coincidencias(dataset: WitnessDataset):
 def page_timeline(dataset: WitnessDataset):
     df = dataset.df
     by_witness = dataset.by_witness
-    st.header(t("hdr_timeline"))
+    section_header(t("hdr_timeline"), icon=":material/timeline:")
 
     if not PLOTLY_OK:
         st.error(t("timeline_plotly_instalar"))
@@ -4640,7 +4640,7 @@ def page_timeline(dataset: WitnessDataset):
         height=420,
         hovermode='x unified',
     )
-    st.plotly_chart(fig, use_container_width=True)
+    rz_plotly_chart(fig, use_container_width=True)
 
     # ── Tabla resumen ──────────────────────────────────────────────────────
     with st.expander(t("analisis_ver_tabla")):
@@ -4655,7 +4655,7 @@ def page_timeline(dataset: WitnessDataset):
 
     # ── Métricas de red ────────────────────────────────────────────────────
     st.markdown("---")
-    st.subheader(t("sub_metricas_red"))
+    section_header(t("sub_metricas_red"), level=2)
     net_df = calculate_network_metrics_over_time(df, period=period_key)
     net_df = net_df[(net_df['año'] >= year_range[0]) & (net_df['año'] <= year_range[1])]
     if not net_df.empty:
@@ -4672,7 +4672,7 @@ def page_timeline(dataset: WitnessDataset):
             name=t("timeline_nuevos_ratio"),
             yaxis='y2',
             mode='lines+markers',
-            line=dict(color='darkorange', width=2),
+            line=dict(color='#B45309', width=2),
         ))
         fig_net.update_layout(
             title=t("timeline_nuevos_titulo"),
@@ -4683,13 +4683,13 @@ def page_timeline(dataset: WitnessDataset):
             hovermode='x unified',
             legend=dict(orientation='h', yanchor='bottom', y=1.02),
         )
-        st.plotly_chart(fig_net, use_container_width=True)
+        rz_plotly_chart(fig_net, use_container_width=True)
         with st.expander(t("analisis_ver_metricas")):
             st.dataframe(net_df, use_container_width=True)
 
     # ── Gantt de testigos más activos ──────────────────────────────────────
     st.markdown("---")
-    st.subheader(t("sub_periodo_activo"))
+    section_header(t("sub_periodo_activo"), level=2)
     top_n_gantt = st.slider(t("timeline_gantt_n"), 5, 50, 20, key="gantt_n")
     try:
         import re as _re
@@ -4739,13 +4739,13 @@ def page_timeline(dataset: WitnessDataset):
                 x_end='Fin',
                 y='Testigo',
                 color='Total_eventos',
-                color_continuous_scale='Blues',
+                color_continuous_scale=SEQUENTIAL,
                 title=t("timeline_gantt_titulo", n=top_n_gantt),
                 hover_data=['Total_eventos'],
             )
             fig_gantt.update_yaxes(autorange="reversed")
             fig_gantt.update_layout(height=max(350, top_n_gantt * 22))
-            st.plotly_chart(fig_gantt, use_container_width=True)
+            rz_plotly_chart(fig_gantt, use_container_width=True)
     except Exception as e:
         st.error(t("analisis_error_gantt", e=e))
 
@@ -5513,7 +5513,7 @@ def page_bayesian_identidad(dataset: WitnessDataset):
     df = dataset.df
     by_witness = dataset.by_witness
     places_index = dataset.places_index
-    st.header(t("hdr_bayesiana"))
+    section_header(t("hdr_bayesiana"), icon=":material/query_stats:")
     st.markdown(
         "Calcula la probabilidad de que dos registros de testigos con nombre similar "
         "correspondan a la **misma persona**, considerando nombre, época, distancia y contexto social."
@@ -5609,11 +5609,11 @@ def page_bayesian_identidad(dataset: WitnessDataset):
         with st.expander(label, expanded=(pi <= 3)):
             # ── Tarjeta principal ──
             st.markdown(f"""
-<div style="background:#1e1e2e;padding:14px;border-radius:8px;font-family:monospace;">
+<div style="background:#F6F0E2;border:1px solid #D9CFBA;border-left:3px solid #7A2E2E;color:#2B2620;padding:14px;border-radius:4px;font-family:monospace;">
 <b style="font-size:1.1em">Probabilidad: {pct}% {bar_str}</b><br><br>
-<span style="color:#aef">{pair['name_a']}</span> &nbsp;({pair.get('year_a') or '?'})<br>
+<span style="color:#1F4E79;font-weight:600">{pair['name_a']}</span> &nbsp;({pair.get('year_a') or '?'})<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b>vs</b><br>
-<span style="color:#fae">{pair['name_b']}</span> &nbsp;({pair.get('year_b') or '?'})<br>
+<span style="color:#8C2F1B;font-weight:600">{pair['name_b']}</span> &nbsp;({pair.get('year_b') or '?'})<br>
 </div>
 """, unsafe_allow_html=True)
 
@@ -5670,7 +5670,7 @@ def page_bayesian_identidad(dataset: WitnessDataset):
                     fig_c = _go.Figure(_go.Bar(
                         x=list(contribs.keys()),
                         y=[v * 100 for v in contribs.values()],
-                        marker_color=['steelblue', 'coral', 'mediumseagreen', 'mediumpurple'],
+                        marker_color=['#2F6DA8', '#C2553A', '#2E7D5B', '#6B4E9B'],
                         text=[f"{v*100:.1f}%" for v in contribs.values()],
                         textposition='outside',
                     ))
@@ -5680,7 +5680,7 @@ def page_bayesian_identidad(dataset: WitnessDataset):
                         height=260,
                         margin=dict(l=20, r=20, t=40, b=20),
                     )
-                    st.plotly_chart(fig_c, use_container_width=True)
+                    rz_plotly_chart(fig_c, use_container_width=True)
 
             # ── Botones de acción ──
             st.markdown("---")
@@ -6113,7 +6113,7 @@ def page_trayectoria_vital(dataset: WitnessDataset):
     places_index = dataset.places_index
     gramps_index = dataset.gramps_index
     gramps_id_map = dataset.gramps_id_map
-    st.header(t("hdr_trayectoria"))
+    section_header(t("hdr_trayectoria"), icon=":material/route:")
 
     all_witnesses = sorted(by_witness.keys())
     sel_wit = st.selectbox(
@@ -6156,7 +6156,7 @@ def page_trayectoria_vital(dataset: WitnessDataset):
     c5.metric(t("tray_metric_total"), len(events))
 
     # ── Tabla cronológica ─────────────────────────────────────────────────────
-    st.subheader(t("sub_cronologia"))
+    section_header(t("sub_cronologia"), level=2)
     display_cols_tray = ['date_iso', 'type', 'place_name', 'subj_name', 'note']
     present_cols = [c for c in display_cols_tray if c in wit_df.columns]
     display_df = wit_df[present_cols].copy()
@@ -6169,7 +6169,7 @@ def page_trayectoria_vital(dataset: WitnessDataset):
     st.dataframe(display_df, use_container_width=True)
 
     # ── Mapa de trayectoria ───────────────────────────────────────────────────
-    st.subheader(t("sub_tray_geografica"))
+    section_header(t("sub_tray_geografica"), level=2)
     _map_html_tray = None
     coords_tray = []
     if folium is None:
@@ -6198,7 +6198,7 @@ def page_trayectoria_vital(dataset: WitnessDataset):
             m_tray = folium.Map(
                 location=[coords_tray[0]['lat'], coords_tray[0]['lon']],
                 zoom_start=9,
-                tiles='CartoDB positron',
+                tiles='OpenStreetMap',
             )
             latlons = [(c['lat'], c['lon']) for c in coords_tray]
             folium.PolyLine(latlons, color='darkblue', weight=2.5, opacity=0.7).add_to(m_tray)
@@ -6226,7 +6226,7 @@ def page_trayectoria_vital(dataset: WitnessDataset):
             st.info(t("tray_no_coords"))
 
     # ── Gráfico de actividad ──────────────────────────────────────────────────
-    st.subheader(t("sub_actividad_anio"))
+    section_header(t("sub_actividad_anio"), level=2)
     _chart_html_tray = None
     if PLOTLY_OK:
         import plotly.express as _px_tray
@@ -6246,7 +6246,7 @@ def page_trayectoria_vital(dataset: WitnessDataset):
                 tray_tl, x='periodo', y='total_eventos',
                 title=t("tray_chart_titulo", wit=chosen),
                 labels={'periodo': t("tray_chart_x"), 'total_eventos': t("tray_chart_y")},
-                color_discrete_sequence=['#5b9bd5'],
+                color_discrete_sequence=['#2F6DA8'],
             )
             fig_tray.update_layout(
                 height=300,
@@ -6264,13 +6264,13 @@ def page_trayectoria_vital(dataset: WitnessDataset):
                 ),
                 bargap=0.15,
             )
-            st.plotly_chart(fig_tray, use_container_width=True)
+            rz_plotly_chart(fig_tray, use_container_width=True)
             _chart_html_tray = fig_tray.to_html(include_plotlyjs='cdn', full_html=False)
     else:
         st.info(t("timeline_plotly_no"))
 
     # ── Familias apadrinadas ──────────────────────────────────────────────────
-    st.subheader(t("sub_familias_apadrinadas"))
+    section_header(t("sub_familias_apadrinadas"), level=2)
     if 'subj_name' in wit_df.columns:
         families = wit_df['subj_name'].dropna().astype(str)
         fam_counts = families.apply(extract_surname_improved).value_counts()
@@ -6290,7 +6290,7 @@ def page_trayectoria_vital(dataset: WitnessDataset):
                 )
                 if d and d > max_dist_km:
                     max_dist_km = d
-        st.subheader(t("sub_rango_geografico"))
+        section_header(t("sub_rango_geografico"), level=2)
         stab_tray = stability_mobility_stats({chosen: events}, places_index)
         if not stab_tray.empty:
             row_s = stab_tray.iloc[0]
@@ -6301,7 +6301,7 @@ def page_trayectoria_vital(dataset: WitnessDataset):
 
     # ── Exportar informe ──────────────────────────────────────────────────────
     st.markdown("---")
-    st.subheader(t("sub_exportar_informe"))
+    section_header(t("sub_exportar_informe"), level=2)
     stats_tray = {
         t("super_col_nombre"): chosen,
         t("super_col_primer_ev"): str(first_dt.date()) if pd.notna(first_dt) else '?',
@@ -6352,7 +6352,7 @@ def page_informe(dataset: WitnessDataset):
     gramps_index = dataset.gramps_index
     gramps_id_map = dataset.gramps_id_map
     subj_id_map = dataset.subj_id_map
-    st.header(t("hdr_informe"))
+    section_header(t("hdr_informe"), icon=":material/description:")
     st.caption(t("informe_caption_genera"))
 
     tipo = st.radio(
@@ -6441,7 +6441,7 @@ def page_informe(dataset: WitnessDataset):
                                     pass
                             coords_w.sort(key=lambda x: x[2])
                             if coords_w:
-                                m_w = folium.Map(location=[coords_w[0][0], coords_w[0][1]], zoom_start=9, tiles='CartoDB positron')
+                                m_w = folium.Map(location=[coords_w[0][0], coords_w[0][1]], zoom_start=9, tiles='OpenStreetMap')
                                 for lat_w, lon_w, fecha_w, place_w in coords_w:
                                     folium.CircleMarker([lat_w, lon_w], radius=6, color='darkblue', fill=True,
                                                         popup=folium.Popup(f"{place_w}<br>{fecha_w}", max_width=200)).add_to(m_w)
@@ -6540,7 +6540,7 @@ def page_informe(dataset: WitnessDataset):
                                         for _, r in fam_df.dropna(subset=['lat', 'lon']).iterrows()
                                         if float(r['lat']) and float(r['lon'])]
                             if coords_f:
-                                m_f = folium.Map(location=[coords_f[0][0], coords_f[0][1]], zoom_start=9, tiles='CartoDB positron')
+                                m_f = folium.Map(location=[coords_f[0][0], coords_f[0][1]], zoom_start=9, tiles='OpenStreetMap')
                                 for lt_f, ln_f, d_f, p_f in coords_f:
                                     folium.CircleMarker([lt_f, ln_f], radius=6, color='green', fill=True,
                                                         popup=folium.Popup(f"{p_f}<br>{d_f}", max_width=200)).add_to(m_f)
@@ -6613,7 +6613,7 @@ def page_pendientes(dataset: WitnessDataset):
     df = dataset.df
     by_witness = dataset.by_witness
     places_index = dataset.places_index
-    st.header(t("hdr_pendientes"))
+    section_header(t("hdr_pendientes"), icon=":material/pending_actions:")
     st.markdown(
         "Clusters de nombres similares donde no todos los eventos han sido confirmados. "
         "Ordenados por prioridad para ayudarte a decidir por dónde empezar."
@@ -6708,7 +6708,7 @@ def page_pendientes(dataset: WitnessDataset):
 
     # ── Tabla de pendientes ───────────────────────────────────────────────────
     st.markdown("---")
-    st.subheader(t("sub_clusters_pendientes"))
+    section_header(t("sub_clusters_pendientes"), level=2)
 
     if not pending_clusters:
         st.success(t("pendientes_no_hay"))
@@ -6747,7 +6747,7 @@ def page_pendientes(dataset: WitnessDataset):
 
     # ── Acceso rápido ─────────────────────────────────────────────────────────
     st.markdown("---")
-    st.subheader(t("sub_acceso_rapido"))
+    section_header(t("sub_acceso_rapido"), level=2)
     if st.button(t("pendientes_goto"), key="pendientes_goto_confirm"):
         st.session_state['tst_menu_override'] = t("menu_confirmar")
         st.rerun()
@@ -7524,7 +7524,7 @@ def page_testigos_arbol(dataset: WitnessDataset):
     by_witness = dataset.by_witness
     places_index = dataset.places_index
     gramps_id_map = dataset.gramps_id_map
-    st.header(t("hdr_testigos_arbol"))
+    section_header(t("hdr_testigos_arbol"), icon=":material/account_tree:")
 
     gramps_path = get_active_gramps_path()
     if not gramps_path:
@@ -8031,7 +8031,7 @@ def page_posibles_familiares(dataset: WitnessDataset):
 
     # ── TAB 4: Revisión ──────────────────────────────────────────────────────
     with tab_rev:
-        st.subheader(t("pfam_revision_titulo"))
+        section_header(t("pfam_revision_titulo"), level=2)
 
         with st.expander(t("pfam_local_pattern_header"), expanded=False):
             st.caption(t("pfam_local_pattern_caption"))
@@ -8311,9 +8311,10 @@ def page_identity_resolution(dataset: WitnessDataset):
     if cur_idx is not None and 0 <= cur_idx < len(filtered):
         pair = filtered[cur_idx]
         st.markdown("---")
-        st.subheader(
+        section_header(
             f"{t('ir_detail_witness')}: **{pair.get('witness_name', '')}**  →  "
-            f"{t('ir_detail_person')}: **{pair.get('person_name', '')}**"
+            f"{t('ir_detail_person')}: **{pair.get('person_name', '')}**",
+            level=2,
         )
 
         col_l, col_r = st.columns(2)
@@ -8388,7 +8389,7 @@ def page_identity_resolution(dataset: WitnessDataset):
                     yaxis=dict(range=[0, 1]),
                     title_text="Contribución por factor",
                 )
-                st.plotly_chart(fig, use_container_width=True)
+                rz_plotly_chart(fig, use_container_width=True)
             except Exception:
                 st.write(fc)
 

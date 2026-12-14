@@ -4,6 +4,7 @@
 # y trazado de Línea Materna / Paterna pura.
 
 import streamlit as st
+from modules.shared.ui import plotly_chart as rz_plotly_chart
 import pandas as pd
 import networkx as nx
 import matplotlib
@@ -446,8 +447,8 @@ def build_geographic_map(line: list, G):
 
     # Puntos con etiquetas
     GEN_COLORS = [
-        "#1d4ed8", "#2563eb", "#3b82f6", "#60a5fa",
-        "#93c5fd", "#bfdbfe", "#dbeafe",
+        "#172554", "#1e3a8a", "#1e40af", "#1d4ed8",
+        "#2563eb", "#3b82f6", "#4a8af0",
     ]
     hover_texts = [
         f"<b>G{c['gen']}: {c['name']}</b><br>Nac.: {c['birth'] or '?'}"
@@ -520,7 +521,7 @@ def _render_founders(G, content: bytes | None, max_gen: int):
 
             labels = [G.nodes[f].get("name", f) for f in contribs] + [t("adn_unknown")]
             values = list(contribs.values()) + [unknown]
-            colors = ["#3b82f6"] * len(contribs) + ["#d1d5db"]
+            colors = ["#3b82f6"] * len(contribs) + ["#8A8F98"]
 
             fig_pie = go.Figure(go.Pie(
                 labels=labels,
@@ -529,7 +530,7 @@ def _render_founders(G, content: bytes | None, max_gen: int):
                 hovertemplate="%{label}: %{value:.2%}<extra></extra>",
             ))
             fig_pie.update_layout(height=450, margin=dict(l=0, r=0, t=30, b=0))
-            st.plotly_chart(fig_pie, use_container_width=True)
+            rz_plotly_chart(fig_pie, use_container_width=True)
 
             rows = [
                 {"id": f, "name": G.nodes[f].get("name", f), "contribution_pct": round(v * 100, 4)}
@@ -634,14 +635,14 @@ def _render_shared_dna(G, max_gen: int):
             y=[cm["min"], cm["avg"], cm["max"]],
             text=[f"{v} cM" for v in [cm["min"], cm["avg"], cm["max"]]],
             textposition="auto",
-            marker_color=["#93c5fd", "#3b82f6", "#1d4ed8"],
+            marker_color=["#3b82f6", "#1d4ed8", "#172554"],
         ))
         fig_bar.update_layout(
             title=t("adn_cm_chart_title"),
             yaxis_title="cM",
             height=350,
         )
-        st.plotly_chart(fig_bar, use_container_width=True)
+        rz_plotly_chart(fig_bar, use_container_width=True)
 
         if result["n_common"] == 0:
             st.warning(t("adn_no_common_ancestors_warning"))
@@ -709,7 +710,7 @@ def _render_lineage(G, max_gen: int):
         st.subheader(t("adn_map_title"))
         geo_fig = build_geographic_map(line, G)
         if geo_fig is not None:
-            st.plotly_chart(geo_fig, use_container_width=True)
+            rz_plotly_chart(geo_fig, use_container_width=True)
         else:
             st.info(t("adn_no_geo_data"))
 

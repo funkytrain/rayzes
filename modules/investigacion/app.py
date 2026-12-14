@@ -795,7 +795,7 @@ def _render_archive_result_page(result: "WitnessArchiveResult") -> None:
         st.markdown(f"**{t('archive_docs_found', n=len(verified))}**")
         for doc in verified:
             score_pct = int(doc.relevance_score * 100)
-            color = "#2e7d32" if score_pct >= 70 else ("#f57c00" if score_pct >= 40 else "#c62828")
+            color = "#2e7d32" if score_pct >= 70 else ("#b45309" if score_pct >= 40 else "#c62828")
             badge = f'<span style="background:{color};color:white;padding:2px 8px;border-radius:10px;font-size:0.8em">{score_pct}%</span>'
             st.markdown(
                 f"{badge} **[{doc.title}]({doc.url})**  \n"
