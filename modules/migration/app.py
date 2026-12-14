@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import streamlit as st
-from modules.shared.ui import plotly_chart as rz_plotly_chart
+from modules.shared.ui import plotly_chart as rz_plotly_chart, section_header, SECTION_ICONS
 import pandas as pd
 
 if TYPE_CHECKING:
@@ -467,8 +467,7 @@ def render_page(ctx=None):
     period_yrs = st.session_state.get("mig_period_yrs", 25)
     show_lines = st.session_state.get("mig_show_lines", True)
 
-    st.title(t("section_migration"))
-    st.caption(t("mig_page_caption"))
+    section_header(t("section_migration"), t("mig_page_caption"), icon=SECTION_ICONS["migration"], level=0)
 
     with st.spinner(t("gen_inc_computing")):
         geo_series, unmapped = build_surname_geo_series(db)

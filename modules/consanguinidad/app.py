@@ -1,5 +1,5 @@
 ﻿import streamlit as st
-from modules.shared.ui import plotly_chart as rz_plotly_chart
+from modules.shared.ui import plotly_chart as rz_plotly_chart, section_header, SECTION_ICONS, card
 import pandas as pd
 import networkx as nx
 from pyvis.network import Network
@@ -1120,7 +1120,7 @@ def _cached_inbreeding_results(content_bytes: bytes, max_gen: int):
 
 def render_page(ctx=None):
     """Renderiza la interfaz principal de Consanguinidad."""
-    st.title(t("title"))
+    section_header(t("title"), icon=SECTION_ICONS["consanguinidad"], level=0)
     if not st.session_state.get("cng_analysis_done", False):
         st.info(t("adjust_params"))
         return
@@ -1172,8 +1172,7 @@ def render_page(ctx=None):
 def _render_main_content(G, df, cache, max_gen, f_threshold, families):
     """Contenido principal de la pantalla de consanguinidad (después del análisis)."""
     # Main layout - summary
-    st.header(t("results_summary"))
-    st.caption(t("cng_caption_f_summary"))
+    section_header(t("results_summary"), t("cng_caption_f_summary"), level=1)
     col1, col2 = st.columns([2,1])
     with col1:
         st.metric(t("individuals_analyzed"), len(df))
@@ -1252,8 +1251,9 @@ def _render_main_content(G, df, cache, max_gen, f_threshold, families):
 
         ind_row = df[df['id'] == sel].iloc[0]
 
-        st.subheader(
-            f"{ind_row['name']} — F = {ind_row['F']:.6f} — {t('common_ancestors')}: {ind_row['n_common_ancestors']}"
+        section_header(
+            f"{ind_row['name']} — F = {ind_row['F']:.6f} — {t('common_ancestors')}: {ind_row['n_common_ancestors']}",
+            level=2,
         )
         st.write(f"{t('common_ancestors_summary')}:")
         st.write(ind_row['common_ancestors'] if ind_row['common_ancestors'] else t("none_found"))
@@ -1609,10 +1609,10 @@ def _render_main_content(G, df, cache, max_gen, f_threshold, families):
 
             collapse_coeff, collapse_info = compute_pedigree_collapse(G, person_id, max_gen=max_gen_collapse)
 
-            st.subheader(t("collapse_result"))
-            st.write(f"**{t('collapse_coeff')}:** {collapse_coeff:.6f}")
+            with card(t("collapse_result")):
+                st.write(f"**{t('collapse_coeff')}:** {collapse_coeff:.6f}")
 
-            st.dataframe(pd.DataFrame(collapse_info))
+                st.dataframe(pd.DataFrame(collapse_info))
 
             # Guardar en sesión para informes
             st.session_state["cng_collapse_result"] = {
@@ -1620,48 +1620,47 @@ def _render_main_content(G, df, cache, max_gen, f_threshold, families):
                 "info": collapse_info
             }
 
-        st.markdown("---")
-        st.subheader(t("generate_report"))
+        with card(t("generate_report")):
 
-        report_type = st.radio(t("format"), ["HTML", "PDF"])
+            report_type = st.radio(t("format"), ["HTML", "PDF"])
 
-        if st.button(t("generate_full_report")):
+            if st.button(t("generate_full_report")):
 
-            if "collapse_result" not in st.session_state or "analysis_df" not in st.session_state:
-                st.error(t("run_analysis_first"))
-            else:
-                # Obtener datos necesarios del individuo
-                row = st.session_state["cng_analysis_df"][st.session_state["cng_analysis_df"]["id"] == person_id].iloc[0]
-
-                loops = row["loops_details"]
-
-                collapse_coeff = st.session_state["cng_collapse_result"]["coeff"]
-                collapse_info = st.session_state["cng_collapse_result"]["info"]
-
-                html = render_html_report(
-                    person=row,
-                    G=G,
-                    F_value=row["F"],
-                    loops=loops,
-                    collapse_coeff=collapse_coeff,
-                    collapse_info=collapse_info
-                )
-
-                if report_type == "HTML":
-                    st.download_button(
-                        t("download_html"),
-                        data=html,
-                        file_name=f"informe_{person_id}.html"
-                    )
-
+                if "collapse_result" not in st.session_state or "analysis_df" not in st.session_state:
+                    st.error(t("run_analysis_first"))
                 else:
-                    pdf_bytes = html_to_pdf_bytes(html)
-                    st.download_button(
-                        t("download_pdf"),
-                        data=pdf_bytes,
-                        file_name=f"informe_{person_id}.pdf",
-                        mime="application/pdf"
+                    # Obtener datos necesarios del individuo
+                    row = st.session_state["cng_analysis_df"][st.session_state["cng_analysis_df"]["id"] == person_id].iloc[0]
+
+                    loops = row["loops_details"]
+
+                    collapse_coeff = st.session_state["cng_collapse_result"]["coeff"]
+                    collapse_info = st.session_state["cng_collapse_result"]["info"]
+
+                    html = render_html_report(
+                        person=row,
+                        G=G,
+                        F_value=row["F"],
+                        loops=loops,
+                        collapse_coeff=collapse_coeff,
+                        collapse_info=collapse_info
                     )
+
+                    if report_type == "HTML":
+                        st.download_button(
+                            t("download_html"),
+                            data=html,
+                            file_name=f"informe_{person_id}.html"
+                        )
+
+                    else:
+                        pdf_bytes = html_to_pdf_bytes(html)
+                        st.download_button(
+                            t("download_pdf"),
+                            data=pdf_bytes,
+                            file_name=f"informe_{person_id}.pdf",
+                            mime="application/pdf"
+                        )
     # ============================================================
     # (H) VISUALIZACIÓN RADIAL DEL COLAPSO DE PEDIGRÍ
     # ============================================================

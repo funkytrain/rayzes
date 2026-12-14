@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 
 import streamlit as st
+from modules.shared.ui import section_header, SECTION_ICONS
 
 from translations import t
 from modules.shared.gramps_parser import parse_gramps, GrampsDB
@@ -176,7 +177,7 @@ def _render_changelog(changelog: list[dict]) -> None:
 
 
 def render_page(ctx=None) -> None:
-    st.title(t("exp_title"))
+    section_header(t("exp_title"), icon=SECTION_ICONS["export"], level=0)
 
     api_connected = bool((ctx.gramps.is_api if ctx is not None else None)
                          or st.session_state.get("gramps_web_connected"))

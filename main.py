@@ -22,19 +22,7 @@ _status_slot = st.sidebar.container()
 st.sidebar.markdown("---")
 
 SECTION_KEYS = ["general", "testigos", "consanguinidad", "adn", "migration", "family_completion", "investigacion", "export", "rag_assistant", "media_linker"]
-# Iconos Material (https://fonts.google.com/icons) de cada sección del menú.
-SECTION_ICONS = {
-    "general": ":material/dashboard:",
-    "testigos": ":material/groups:",
-    "consanguinidad": ":material/account_tree:",
-    "adn": ":material/biotech:",
-    "migration": ":material/public:",
-    "family_completion": ":material/family_restroom:",
-    "investigacion": ":material/manage_search:",
-    "export": ":material/ios_share:",
-    "rag_assistant": ":material/auto_awesome:",
-    "media_linker": ":material/add_photo_alternate:",
-}
+from modules.shared.ui import SECTION_ICONS
 
 
 def _noop_page():

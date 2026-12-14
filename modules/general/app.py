@@ -4,6 +4,7 @@
 # ============================================================
 
 import streamlit as st
+from modules.shared.ui import section_header, card
 import pandas as pd
 import networkx as nx
 import xml.etree.ElementTree as ET
@@ -915,8 +916,7 @@ def _infer_place_from_children(lid, people_ext, families_ext):
 
 
 def page_extremos(content_bytes):
-    st.title(t("gen_ext_title"))
-    st.caption(t("gen_ext_caption"))
+    section_header(t("gen_ext_title"), t("gen_ext_caption"), icon=":material/vertical_align_center:", level=0)
 
     with st.spinner(t("gen_inc_computing")):
         if content_bytes is None:
@@ -1025,8 +1025,7 @@ def page_extremos(content_bytes):
                 'birth_year', 'estimated_parent_birth'):
         df_leaves[col] = pd.to_numeric(df_leaves[col], errors='coerce')
 
-    st.subheader(t("gen_ext_table_title"))
-    st.caption(t("gen_ext_dates_format_hint"))
+    section_header(t("gen_ext_table_title"), t("gen_ext_dates_format_hint"), level=2)
     st.caption(t("gen_ext_inferred_place_note"))
 
     # Restaurar orden de columnas si el usuario lo modificó antes de un guardado
@@ -1242,29 +1241,29 @@ def page_extremos(content_bytes):
     st.caption(t("gen_ext_parish_records_note"))
     col_left, col_right = st.columns(2)
     with col_left:
-        st.subheader(t("gen_ext_possible_title"))
-        if possible_rows:
-            df_possible = _to_summary_df(possible_rows)
-            st.caption(t("gen_ext_direct_ancestor_legend"))
-            st.dataframe(
-                df_possible.style.apply(style_direct, axis=None)
-                                 .hide(subset=['_is_direct'], axis='columns'),
-                width="stretch", hide_index=True,
-            )
-        else:
-            st.info("—")
+        with card(t("gen_ext_possible_title")):
+            if possible_rows:
+                df_possible = _to_summary_df(possible_rows)
+                st.caption(t("gen_ext_direct_ancestor_legend"))
+                st.dataframe(
+                    df_possible.style.apply(style_direct, axis=None)
+                                     .hide(subset=['_is_direct'], axis='columns'),
+                    width="stretch", hide_index=True,
+                )
+            else:
+                st.info("—")
     with col_right:
-        st.subheader(t("gen_ext_deadend_title"))
-        if dead_end_rows:
-            df_dead = _to_summary_df(dead_end_rows)
-            st.caption(t("gen_ext_direct_ancestor_legend"))
-            st.dataframe(
-                df_dead.style.apply(style_direct, axis=None)
-                             .hide(subset=['_is_direct'], axis='columns'),
-                width="stretch", hide_index=True,
-            )
-        else:
-            st.info("—")
+        with card(t("gen_ext_deadend_title")):
+            if dead_end_rows:
+                df_dead = _to_summary_df(dead_end_rows)
+                st.caption(t("gen_ext_direct_ancestor_legend"))
+                st.dataframe(
+                    df_dead.style.apply(style_direct, axis=None)
+                                 .hide(subset=['_is_direct'], axis='columns'),
+                    width="stretch", hide_index=True,
+                )
+            else:
+                st.info("—")
 
 
 # ============================================================
@@ -1354,8 +1353,7 @@ def _render_issue_rows(rows_df: pd.DataFrame, dismissed: set, section_key: str):
 
 
 def page_inconsistencias(content_bytes):
-    st.title(t("gen_inc_title"))
-    st.caption(t("gen_inc_caption"))
+    section_header(t("gen_inc_title"), t("gen_inc_caption"), icon=":material/rule:", level=0)
 
     with st.spinner(t("gen_inc_computing")):
         if content_bytes is None:
@@ -1837,8 +1835,7 @@ def _render_ai_ctx_historico(
 
 
 def page_contexto_historico(content_bytes):
-    st.title(t("gen_ctx_title"))
-    st.caption(t("gen_ctx_caption"))
+    section_header(t("gen_ctx_title"), t("gen_ctx_caption"), icon=":material/history_edu:", level=0)
 
     with st.spinner(t("gen_inc_computing")):
         if content_bytes is None:
@@ -1854,8 +1851,7 @@ def page_contexto_historico(content_bytes):
 
     # ── Pestaña 1: Gestión de lugares ──────────────────────────────────────
     with tab_upload:
-        st.subheader(t("gen_ctx_places_header"))
-        st.caption(t("gen_ctx_places_caption"))
+        section_header(t("gen_ctx_places_header"), t("gen_ctx_places_caption"), level=2)
 
         with st.expander(t("gen_ctx_json_format_title"), expanded=False):
             st.markdown(t("gen_ctx_json_format_body"))
@@ -1975,28 +1971,27 @@ def page_contexto_historico(content_bytes):
                 personal_events = _build_personal_events_person(selected_pid, people_ext, families_ext)
                 rows = _build_timeline(personal_events, linked_places, historical_data, ref_birth_year)
 
-                st.subheader(t("gen_ctx_timeline_header", name=name))
-                st.caption(f"{t('gen_ctx_legend_personal')}   {t('gen_ctx_legend_historical')}")
-                _render_timeline_rows(rows)
+                with card(t("gen_ctx_timeline_header", name=name), f"{t('gen_ctx_legend_personal')}   {t('gen_ctx_legend_historical')}"):
+                    _render_timeline_rows(rows)
 
-                if rows:
-                    df_exp = pd.DataFrame([
-                        {
-                            t("gen_ctx_col_year"): r["year"],
-                            t("gen_ctx_col_type"): t("gen_ctx_event_personal") if r["kind"] == "personal" else t("gen_ctx_event_historical"),
-                            t("gen_ctx_col_place"): r["place"],
-                            t("gen_ctx_col_description"): r["description"],
-                        }
-                        for r in rows
-                    ])
-                    st.download_button(
-                        t("gen_ctx_export_csv"),
-                        data=df_exp.to_csv(index=False).encode("utf-8"),
-                        file_name=f"contexto_{name.replace(' ', '_')}.csv",
-                        mime="text/csv",
-                    )
+                    if rows:
+                        df_exp = pd.DataFrame([
+                            {
+                                t("gen_ctx_col_year"): r["year"],
+                                t("gen_ctx_col_type"): t("gen_ctx_event_personal") if r["kind"] == "personal" else t("gen_ctx_event_historical"),
+                                t("gen_ctx_col_place"): r["place"],
+                                t("gen_ctx_col_description"): r["description"],
+                            }
+                            for r in rows
+                        ])
+                        st.download_button(
+                            t("gen_ctx_export_csv"),
+                            data=df_exp.to_csv(index=False).encode("utf-8"),
+                            file_name=f"contexto_{name.replace(' ', '_')}.csv",
+                            mime="text/csv",
+                        )
 
-                _render_ai_ctx_historico(name, personal_events, linked_places, content_bytes, selected_pid)
+                    _render_ai_ctx_historico(name, personal_events, linked_places, content_bytes, selected_pid)
 
         else:  # Familia
             def _family_label(fid):
@@ -2044,28 +2039,27 @@ def page_contexto_historico(content_bytes):
                 personal_events = _build_personal_events_family(selected_fid, families_ext, people_ext)
                 rows = _build_timeline(personal_events, linked_places, historical_data, ref_birth_year)
 
-                st.subheader(t("gen_ctx_timeline_header", name=label))
-                st.caption(f"{t('gen_ctx_legend_personal')}   {t('gen_ctx_legend_historical')}")
-                _render_timeline_rows(rows)
+                with card(t("gen_ctx_timeline_header", name=label), f"{t('gen_ctx_legend_personal')}   {t('gen_ctx_legend_historical')}"):
+                    _render_timeline_rows(rows)
 
-                if rows:
-                    df_exp = pd.DataFrame([
-                        {
-                            t("gen_ctx_col_year"): r["year"],
-                            t("gen_ctx_col_type"): t("gen_ctx_event_personal") if r["kind"] == "personal" else t("gen_ctx_event_historical"),
-                            t("gen_ctx_col_place"): r["place"],
-                            t("gen_ctx_col_description"): r["description"],
-                        }
-                        for r in rows
-                    ])
-                    st.download_button(
-                        t("gen_ctx_export_csv"),
-                        data=df_exp.to_csv(index=False).encode("utf-8"),
-                        file_name=f"contexto_{label.replace(' ', '_')}.csv",
-                        mime="text/csv",
-                    )
+                    if rows:
+                        df_exp = pd.DataFrame([
+                            {
+                                t("gen_ctx_col_year"): r["year"],
+                                t("gen_ctx_col_type"): t("gen_ctx_event_personal") if r["kind"] == "personal" else t("gen_ctx_event_historical"),
+                                t("gen_ctx_col_place"): r["place"],
+                                t("gen_ctx_col_description"): r["description"],
+                            }
+                            for r in rows
+                        ])
+                        st.download_button(
+                            t("gen_ctx_export_csv"),
+                            data=df_exp.to_csv(index=False).encode("utf-8"),
+                            file_name=f"contexto_{label.replace(' ', '_')}.csv",
+                            mime="text/csv",
+                        )
 
-                _render_ai_ctx_historico(label, personal_events, linked_places, content_bytes, selected_fid)
+                    _render_ai_ctx_historico(label, personal_events, linked_places, content_bytes, selected_fid)
 
 
 # ============================================================
@@ -2795,8 +2789,7 @@ def _render_ai_candidatos(
 # ============================================================
 
 def page_identificacion_candidatos(content_bytes):
-    st.title(t("gen_cand_title"))
-    st.caption(t("gen_cand_caption"))
+    section_header(t("gen_cand_title"), t("gen_cand_caption"), icon=":material/person_search:", level=0)
 
     # ── Cache parse (re-runs are fast; full parse only on file change) ────────
     if content_bytes is None:
@@ -3133,8 +3126,7 @@ def page_onomastics(content_bytes):
         find_grandparent_naming_matches,
     )
 
-    st.title(t("gen_ono_title"))
-    st.caption(t("gen_ono_caption"))
+    section_header(t("gen_ono_title"), t("gen_ono_caption"), icon=":material/sort_by_alpha:", level=0)
     st.info(t("gen_ono_disclaimer"))
 
     min_cases = st.session_state.get("gen_ono_min_cases", 8)

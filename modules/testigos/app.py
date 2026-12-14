@@ -7746,7 +7746,7 @@ def page_posibles_familiares(dataset: WitnessDataset):
     by_witness = dataset.by_witness
     gramps_index = dataset.gramps_index
     gramps_id_map = dataset.gramps_id_map
-    st.title(t("pfam_titulo"))
+    section_header(t("pfam_titulo"), icon=":material/diversity_3:", level=0)
     st.info(t("pfam_descripcion"))
 
     # ── Sidebar: configuración ────────────────────────────────────────────────
@@ -8159,8 +8159,7 @@ def page_identity_resolution(dataset: WitnessDataset):
     import dataclasses
     from datetime import datetime as _dt
 
-    st.title(t("ir_title"))
-    st.caption(t("ir_description"))
+    section_header(t("ir_title"), t("ir_description"), icon=":material/link:", level=0)
 
     # ── Verificar fuente de datos GRAMPS ─────────────────────────────────────
     _ir_override_db = st.session_state.get("_gramps_web_db_override")

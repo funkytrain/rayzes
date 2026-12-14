@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from modules.shared.ui import section_header, SECTION_ICONS
 
 from translations import t
 from modules.shared.gramps_parser import parse_gramps, GrampsDB
@@ -843,8 +844,7 @@ def render_page(ctx=None):
         page_identificacion_candidatos(content_bytes)
         return
 
-    st.title(t("section_family_completion"))
-    st.caption(t("fce_page_caption"))
+    section_header(t("section_family_completion"), t("fce_page_caption"), icon=SECTION_ICONS["family_completion"], level=0)
 
     db = _gramps_db if _gramps_db is not None else _cached_parse(content_bytes)
     people_ext = db.to_persons_ext()
