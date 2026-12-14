@@ -36,6 +36,12 @@ button[data-baseweb="tab"][aria-selected="true"] { color: #7A2E2E; }
 /* Barra lateral: separadores más discretos */
 [data-testid="stSidebar"] hr { border-color: #D2C6AB; margin: .8rem 0; }
 
+/* Menú de secciones (st.page_link): ítem activo con barra granate */
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] { border-radius: 4px; }
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"][aria-current="page"] {
+    background: #E4D9C0; border-left: 3px solid #7A2E2E; font-weight: 600;
+}
+
 /* Tablas / dataframes con borde fino */
 [data-testid="stDataFrame"] { border: 1px solid #D9CFBA; border-radius: 4px; }
 </style>
