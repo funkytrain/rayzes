@@ -1298,9 +1298,35 @@ GROUP_LABELS = {
 }
 
 
+_ISSUES_PAGE_SIZE = 50
+
+
 def _render_issue_rows(rows_df: pd.DataFrame, dismissed: set, section_key: str):
-    """Render a list of issues with individual dismiss/restore buttons."""
-    for idx, row in rows_df.iterrows():
+    """Render a list of issues with individual dismiss/restore buttons.
+
+    Paginado: cada fila son 6 widgets, y renderizar miles de golpe hace la página
+    lentísima (y deja visible el contenido obsoleto de la subsección anterior).
+    """
+    total = len(rows_df)
+    pages = max(1, -(-total // _ISSUES_PAGE_SIZE))
+    page_key = f"_inc_page_{section_key}"
+    page = min(max(int(st.session_state.get(page_key, 0)), 0), pages - 1)
+    st.session_state[page_key] = page
+    start = page * _ISSUES_PAGE_SIZE
+    end = min(start + _ISSUES_PAGE_SIZE, total)
+
+    if pages > 1:
+        def _go(delta):
+            st.session_state[page_key] = page + delta
+        nav_prev, nav_info, nav_next = st.columns([1, 3, 1])
+        nav_prev.button(t("gen_inc_page_prev"), key=f"{page_key}_prev_top",
+                        disabled=page == 0, on_click=_go, args=(-1,))
+        nav_info.caption(t("gen_inc_page_info", a=start + 1, b=end, n=total,
+                           p=page + 1, pages=pages))
+        nav_next.button(t("gen_inc_page_next"), key=f"{page_key}_next_top",
+                        disabled=page >= pages - 1, on_click=_go, args=(1,))
+
+    for idx, row in rows_df.iloc[start:end].iterrows():
         key = _dismissed_key(row)
         is_dismissed = key in dismissed
         cols = st.columns([3, 1, 2, 4, 1, 1])
@@ -1318,6 +1344,13 @@ def _render_issue_rows(rows_df: pd.DataFrame, dismissed: set, section_key: str):
                 dismissed.add(key)
             _save_dismissed(dismissed)
             st.rerun()
+
+    if pages > 1:
+        nav_prev, nav_info, nav_next = st.columns([1, 3, 1])
+        nav_prev.button(t("gen_inc_page_prev"), key=f"{page_key}_prev_bot",
+                        disabled=page == 0, on_click=_go, args=(-1,))
+        nav_next.button(t("gen_inc_page_next"), key=f"{page_key}_next_bot",
+                        disabled=page >= pages - 1, on_click=_go, args=(1,))
 
 
 def page_inconsistencias(content_bytes):

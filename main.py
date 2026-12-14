@@ -3,6 +3,8 @@ import requests as _requests
 from translations import t, set_lang, get_lang, SUPPORTED_LANGS
 
 st.set_page_config(page_title="Rayzes — Genealogía", layout="wide")
+from modules.shared.theme import inject_theme_css
+inject_theme_css()
 
 if "_lang" not in st.session_state:
     st.session_state["_lang"] = "es"
@@ -20,14 +22,34 @@ _status_slot = st.sidebar.container()
 st.sidebar.markdown("---")
 
 SECTION_KEYS = ["general", "testigos", "consanguinidad", "adn", "migration", "family_completion", "investigacion", "export", "rag_assistant", "media_linker"]
-SECTION_LABELS = [t("section_general"), t("section_testigos"), t("section_consanguinidad"), t("section_adn"), t("section_migration"), t("section_family_completion"), t("section_investigacion"), t("section_export"), t("section_rag_assistant"), t("section_media_linker")]
+# Iconos Material (https://fonts.google.com/icons) de cada sección del menú.
+SECTION_ICONS = {
+    "general": ":material/dashboard:",
+    "testigos": ":material/groups:",
+    "consanguinidad": ":material/account_tree:",
+    "adn": ":material/biotech:",
+    "migration": ":material/public:",
+    "family_completion": ":material/family_restroom:",
+    "investigacion": ":material/manage_search:",
+    "export": ":material/ios_share:",
+    "rag_assistant": ":material/auto_awesome:",
+    "media_linker": ":material/add_photo_alternate:",
+}
 
-if "active_section_key" not in st.session_state:
-    st.session_state["active_section_key"] = SECTION_KEYS[0]
 
-_section_idx = SECTION_KEYS.index(st.session_state.get("active_section_key", SECTION_KEYS[0]))
+def _noop_page():
+    # El contenido real se pinta más abajo (necesita el flujo de la barra lateral);
+    # st.navigation solo se usa aquí para el enrutado y las URL por sección.
+    pass
 
-active_section = st.session_state.get("active_section_key", SECTION_KEYS[0])
+
+_PAGES = {
+    key: st.Page(_noop_page, title=t(f"section_{key}"), icon=SECTION_ICONS[key],
+                 url_path=key, default=(key == SECTION_KEYS[0]))
+    for key in SECTION_KEYS
+}
+_nav = st.navigation(list(_PAGES.values()), position="hidden")
+active_section = _nav.url_path or SECTION_KEYS[0]
 
 if active_section == "testigos":
     from modules.testigos import render_sidebar_upload, render_sidebar, render_page
@@ -160,22 +182,9 @@ render_llm_settings_sidebar()
 # ── 3. Selector de sección ────────────────────────────────────────────────────
 st.sidebar.markdown("---")
 
-# Solo corregir el valor del radio si el texto guardado no pertenece a la lista actual
-# (ocurre tras cambio de idioma). En navegación normal no tocamos el session_state del widget.
-_current_radio_val = st.session_state.get("_section_radio", "")
-if _current_radio_val not in SECTION_LABELS:
-    st.session_state["_section_radio"] = SECTION_LABELS[_section_idx]
-
-selected_label = st.sidebar.radio(
-    t("sidebar_section_label"),
-    SECTION_LABELS,
-    index=_section_idx,
-    key="_section_radio",
-)
-_new_active = SECTION_KEYS[SECTION_LABELS.index(selected_label)] if selected_label in SECTION_LABELS else SECTION_KEYS[_section_idx]
-if _new_active != active_section:
-    st.session_state["active_section_key"] = _new_active
-    st.rerun()
+st.sidebar.caption(t("sidebar_section_label"))
+for _key, _page in _PAGES.items():
+    st.sidebar.page_link(_page, use_container_width=True)
 
 # ── 4. Controles de subsección del módulo activo ──────────────────────────────
 render_sidebar()
@@ -289,3 +298,6 @@ try:
     render_page(build_app_context())
 finally:
     _render_sidebar_footer()
+
+# Cierra el ciclo de st.navigation (las páginas son no-op, ver _noop_page).
+_nav.run()

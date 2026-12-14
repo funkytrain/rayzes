@@ -12,3 +12,20 @@ address = "localhost"
 [browser]
 # No enviar estadísticas de uso a Streamlit.
 gatherUsageStats = false
+
+[theme]
+# Estilo sobrio y editorial: papel cálido, tinta oscura, acento granate.
+base = "light"
+primaryColor = "#7A2E2E"
+backgroundColor = "#FBF8F1"
+secondaryBackgroundColor = "#F1EADB"
+textColor = "#2B2620"
+linkColor = "#7A2E2E"
+borderColor = "#D9CFBA"
+baseRadius = "4px"
+font = "Nunito Sans:https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400..700&display=swap"
+headingFontWeights = [700, 700, 600, 600, 600, 600]
+
+[theme.sidebar]
+backgroundColor = "#EFE7D5"
+secondaryBackgroundColor = "#E4D9C0"
