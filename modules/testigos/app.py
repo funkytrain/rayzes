@@ -125,6 +125,12 @@ USER = "admin"
 # strip_accents, normalize_name, haversine_km, year_from_date_str → modules.shared.utils
 normalize = normalize_name  # alias para compatibilidad con llamadas existentes
 
+def _has_name(v) -> bool:
+    """False para nombres de testigo vacíos (eventos sin testigo), 'nan' o 'None'."""
+    s = str(v).strip()
+    return bool(s) and s.lower() not in ('nan', 'none')
+
+
 def embed_folium(m, width=900, height=600):
     if folium is None:
         st.error(t("err_folium_no"))
@@ -1957,6 +1963,8 @@ def page_superpadrinos(dataset: WitnessDataset):
     else:
         sup = df['witness_raw'].value_counts().reset_index(); sup.columns = ['witness', 'appearances']
         sup['span_years'] = 0
+    # Los eventos sin testigo (nombre vacío) no son un "superpadrino".
+    sup = sup[sup['witness'].map(_has_name)]
 
     min_count = st.slider(t("super_min_apariciones"), 1, 500, 5)
     max_span = int(sup['span_years'].max()) if not sup.empty and sup['span_years'].max() > 0 else 200
@@ -4357,7 +4365,7 @@ def page_confirmar_coincidencias(dataset: WitnessDataset):
     if 'witness_raw' not in tmp.columns:
         tmp['witness_raw'] = tmp.get('witness_norm', '').astype(str)
     tmp['witness_raw'] = tmp['witness_raw'].astype(str).fillna("")
-    counts = tmp['witness_raw'].value_counts().to_dict()
+    counts = {k: v for k, v in tmp['witness_raw'].value_counts().to_dict().items() if _has_name(k)}
     unique_raws = sorted(list(counts.keys()))
 
     st.markdown(t("confirmar_ajustar"))
@@ -4711,6 +4719,7 @@ def page_timeline(dataset: WitnessDataset):
         df_g['_date_str'] = df_g['date_iso'].apply(_to_iso_str)
         df_g = df_g[df_g['_date_str'].notna()]
         col_w = 'witness_canon' if 'witness_canon' in df_g.columns else 'witness_raw'
+        df_g = df_g[df_g[col_w].map(_has_name)]
         top_witnesses = df_g[col_w].astype(str).value_counts().head(top_n_gantt).index.tolist()
         df_g = df_g[df_g[col_w].isin(top_witnesses)]
         gantt_rows = []
@@ -6629,7 +6638,7 @@ def page_pendientes(dataset: WitnessDataset):
 
     tmp = df.copy()
     tmp['witness_raw'] = tmp['witness_raw'].astype(str).fillna("") if 'witness_raw' in tmp.columns else ""
-    unique_raws = sorted(tmp['witness_raw'].value_counts().index.tolist())
+    unique_raws = sorted(n for n in tmp['witness_raw'].value_counts().index.tolist() if _has_name(n))
 
     with st.spinner(t("analisis_calc_clusters")):
         clusters = build_similarity_clusters(unique_raws, threshold=cluster_threshold)

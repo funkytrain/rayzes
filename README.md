@@ -87,9 +87,9 @@ Gramps 6.0+ includes an official **[Sync addon](https://www.grampsweb.org/admini
 |---|---|
 | ![Top Witnesses](screenshots/top%20witnesses.png) | ![Confirm Matches](screenshots/confirm%20matches.png) |
 
-| Tree Endpoints | Interactive Pedigree | Historical Context |
-|---|---|---|
-| ![Tree Endpoints](screenshots/tree%20endpoints.png) | ![Interactive Pedigree](screenshots/interactive%20pedigree.png) | ![Historical Context](screenshots/historical%20context.png) |
+| Tree Endpoints | Interactive Pedigree |
+|---|---|
+| ![Tree Endpoints](screenshots/tree%20endpoints.png) | ![Interactive Pedigree](screenshots/interactive%20pedigree.png) |
 
 ---
 
