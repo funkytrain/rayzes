@@ -6,6 +6,16 @@ Se mantiene corto a propósito: depende de selectores estables (data-testid).
 """
 import streamlit as st
 
+# ── Paleta para gráficos sobre el papel crema (#FBF8F1) ──────────────────────
+# Todos los colores de marca (barras, líneas, puntos) tienen contraste >= 3:1
+# con el fondo; las escalas continuas NO empiezan en blanco/pastel.
+INK = "#2B2620"
+GRID = "#E4D9C0"
+SEQUENTIAL = [[0.0, "#A9742F"], [0.5, "#8C2F1B"], [1.0, "#3A0F0F"]]   # arena → teja → granate
+DIVERGING = [[0.0, "#2E7D32"], [0.5, "#B7791F"], [1.0, "#B3261E"]]    # verde → ámbar → rojo
+QUALITATIVE = ["#7A2E2E", "#2F5D8A", "#3F7D58", "#B7791F",
+               "#6B4E9B", "#A5472F", "#2B7A78", "#6B6B2E"]
+
 _CSS = """
 <style>
 /* Títulos: filete fino bajo el h1/h2, aire editorial */
@@ -20,6 +30,9 @@ h2, h3 { letter-spacing: -0.005em; }
     background: #F6F0E2; border: 1px solid #D9CFBA; border-left: 3px solid #7A2E2E;
     border-radius: 4px; padding: .7rem .9rem;
 }
+/* Valor de métrica: más compacto y sin recortar con "…" (fechas, textos largos) */
+[data-testid="stMetricValue"] { font-size: 1.8rem; line-height: 1.25; }
+[data-testid="stMetricValue"] > div { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
 [data-testid="stMetricLabel"] { text-transform: uppercase; letter-spacing: .06em; font-size: .72rem; }
 
 /* Expanders y contenedores con borde: papel ligeramente más oscuro, sin sombra */

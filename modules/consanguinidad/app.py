@@ -1,4 +1,5 @@
 ﻿import streamlit as st
+from modules.shared.ui import plotly_chart as rz_plotly_chart
 import pandas as pd
 import networkx as nx
 from pyvis.network import Network
@@ -1847,7 +1848,7 @@ def _render_main_content(G, df, cache, max_gen, f_threshold, families):
         fig.add_trace(go.Scatter(
             x=timeline_df['period_label'], y=timeline_df['max_F'],
             mode='lines', name='Max F',
-            line=dict(color='#ff7f0e', width=1.5, dash='dot'),
+            line=dict(color='#C2570C', width=1.5, dash='dot'),
         ))
         fig.add_trace(go.Scatter(
             x=timeline_df['period_label'], y=timeline_df['median_F'],
@@ -1951,7 +1952,7 @@ def _render_main_content(G, df, cache, max_gen, f_threshold, families):
             st.info(t("geo_n_mapped").format(n=len(mapped), m=len(unmapped)))
             if mapped:
                 fig_geo = plot_geo_migration(mapped, show_lines=show_mig_lines, G=G, person_id=geo_ind)
-                st.plotly_chart(fig_geo, use_container_width=True)
+                rz_plotly_chart(fig_geo, use_container_width=True)
             else:
                 st.warning(t("geo_no_coords"))
             if unmapped:
@@ -2051,7 +2052,7 @@ def _render_main_content(G, df, cache, max_gen, f_threshold, families):
                     else:
                         peak = timeline_df.loc[timeline_df['mean_F'].idxmax()]
                         st.success(t("inbreeding_peak_epoch").format(peak['period_label'], peak['mean_F']))
-                        st.plotly_chart(
+                        rz_plotly_chart(
                             plot_inbreeding_timeline(timeline_df, period_label_sel),
                             use_container_width=True
                         )
