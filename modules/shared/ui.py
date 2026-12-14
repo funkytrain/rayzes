@@ -17,6 +17,21 @@ import streamlit as st
 from modules.shared.theme import GRID, INK
 
 
+# Iconos Material de cada módulo (menú lateral y título de su página principal).
+SECTION_ICONS = {
+    "general": ":material/dashboard:",
+    "testigos": ":material/groups:",
+    "consanguinidad": ":material/account_tree:",
+    "adn": ":material/biotech:",
+    "migration": ":material/public:",
+    "family_completion": ":material/family_restroom:",
+    "investigacion": ":material/manage_search:",
+    "export": ":material/ios_share:",
+    "rag_assistant": ":material/auto_awesome:",
+    "media_linker": ":material/add_photo_alternate:",
+}
+
+
 def _label(title: str, icon: str | None) -> str:
     """Antepone un icono (``:material/nombre:`` o emoji) al título."""
     return f"{icon} {title}" if icon else title
@@ -32,11 +47,14 @@ def section_header(
 ) -> None:
     """Cabecera de sección.
 
-    ``level=1`` para el título de una página/pestaña y ``level=2`` para una
-    sub-sección. ``subtitle`` se muestra como texto secundario debajo.
+    ``level=0`` título de página (``st.title``), ``level=1`` sección
+    (``st.header``) y ``level=2`` sub-sección (``st.subheader``).
+    ``subtitle`` se muestra como texto secundario debajo.
     """
     text = _label(title, icon)
-    if level <= 1:
+    if level <= 0:
+        st.title(text, help=help)
+    elif level == 1:
         st.header(text, help=help)
     else:
         st.subheader(text, help=help)

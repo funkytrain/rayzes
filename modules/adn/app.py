@@ -4,7 +4,7 @@
 # y trazado de Línea Materna / Paterna pura.
 
 import streamlit as st
-from modules.shared.ui import plotly_chart as rz_plotly_chart
+from modules.shared.ui import plotly_chart as rz_plotly_chart, section_header, SECTION_ICONS, card
 import pandas as pd
 import networkx as nx
 import matplotlib
@@ -488,8 +488,7 @@ def build_geographic_map(line: list, G):
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _render_founders(G, content: bytes | None, max_gen: int):
-    st.header(t("adn_founders_title"))
-    st.caption(t("adn_founders_caption"))
+    section_header(t("adn_founders_title"), t("adn_founders_caption"), level=1)
 
     founders = get_founders(G)
     if not founders:
@@ -583,8 +582,7 @@ def _render_founders(G, content: bytes | None, max_gen: int):
 
 
 def _render_shared_dna(G, max_gen: int):
-    st.header(t("adn_shared_dna_title"))
-    st.caption(t("adn_shared_dna_caption"))
+    section_header(t("adn_shared_dna_title"), t("adn_shared_dna_caption"), level=1)
 
     all_ids = sorted(G.nodes(), key=lambda x: G.nodes[x].get("name", x))
     col1, col2 = st.columns(2)
@@ -665,8 +663,7 @@ def _render_shared_dna(G, max_gen: int):
 
 
 def _render_lineage(G, max_gen: int):
-    st.header(t("adn_lineage_title"))
-    st.caption(t("adn_lineage_caption"))
+    section_header(t("adn_lineage_title"), t("adn_lineage_caption"), level=1)
 
     all_ids = sorted(G.nodes(), key=lambda x: G.nodes[x].get("name", x))
     sel = st.selectbox(
@@ -699,20 +696,19 @@ def _render_lineage(G, max_gen: int):
                 f"**{i}.** {name} `({nid})` — {t('adn_born')}: {birth} — {t('adn_place')}: {place_name}"
             )
 
-        st.markdown("---")
-        st.subheader(t("adn_timeline_title"))
-        if len(line) >= 2:
-            fig = build_timeline_chart(line, G)
-            st.pyplot(fig, clear_figure=True)
-        else:
-            st.info(t("adn_not_enough_data_chart"))
+        with card(t("adn_timeline_title")):
+            if len(line) >= 2:
+                fig = build_timeline_chart(line, G)
+                st.pyplot(fig, clear_figure=True)
+            else:
+                st.info(t("adn_not_enough_data_chart"))
 
-        st.subheader(t("adn_map_title"))
-        geo_fig = build_geographic_map(line, G)
-        if geo_fig is not None:
-            rz_plotly_chart(geo_fig, use_container_width=True)
-        else:
-            st.info(t("adn_no_geo_data"))
+        with card(t("adn_map_title")):
+            geo_fig = build_geographic_map(line, G)
+            if geo_fig is not None:
+                rz_plotly_chart(geo_fig, use_container_width=True)
+            else:
+                st.info(t("adn_no_geo_data"))
 
     with tab_mat:
         if st.button(t("adn_trace_maternal"), key="adn_btn_mat"):
@@ -766,7 +762,7 @@ def render_sidebar():
 
 
 def render_page(ctx=None):
-    st.title(t("adn_title"))
+    section_header(t("adn_title"), icon=SECTION_ICONS["adn"], level=0)
 
     max_gen = st.session_state.get("adn_max_gen", 12)
 

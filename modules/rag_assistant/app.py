@@ -3,6 +3,7 @@
 import hashlib
 
 import streamlit as st
+from modules.shared.ui import section_header, SECTION_ICONS
 
 from translations import t
 
@@ -367,8 +368,7 @@ def render_sidebar() -> None:
 
 
 def render_page(ctx=None) -> None:
-    st.title(t("rag_page_title"))
-    st.caption(t("rag_page_caption"))
+    section_header(t("rag_page_title"), t("rag_page_caption"), icon=SECTION_ICONS["rag_assistant"], level=0)
 
     content_bytes = (ctx.gramps.bytes_ if ctx is not None else None) \
                     or st.session_state.get("shared_gramps_bytes")

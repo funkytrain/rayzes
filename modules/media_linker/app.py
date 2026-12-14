@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pandas as pd
 import streamlit as st
+from modules.shared.ui import section_header, SECTION_ICONS, card
 
 from translations import t
 from modules.shared.gramps_parser import parse_gramps
@@ -77,7 +78,7 @@ def _obj_type_for_handle(handle: str, db) -> str:
 # ── Página principal ─────────────────────────────────────────────────────────
 
 def render_page(ctx=None):
-    st.title(t("section_media_linker"))
+    section_header(t("section_media_linker"), icon=SECTION_ICONS["media_linker"], level=0)
 
     if ctx is not None and (ctx.gramps.db is not None or ctx.gramps.bytes_):
         _db = ctx.gramps.db
@@ -134,88 +135,88 @@ def render_page(ctx=None):
     c5.metric(t("ml_images_no_parse"),len(resultado["sin_parsear"]))
 
     # ── Sección 3: matches automáticos ───────────────────────────────────────
-    st.subheader(t("ml_auto_title"))
-    auto = resultado["auto"]
-    if not auto:
-        st.info(t("ml_auto_empty"))
-    else:
-        df_auto = pd.DataFrame([{
-            t("ml_col_archivo"): r["img_name"],
-            t("ml_col_tipo"):    r["tipo"],
-            t("ml_col_nombre"):  r["nombre"],
-            t("ml_col_anyo"):    str(r["anyo"]),
-            t("ml_col_destino"): r["destino"],
-        } for r in auto])
-        st.dataframe(df_auto, use_container_width=True, hide_index=True)
+    with card(t("ml_auto_title")):
+        auto = resultado["auto"]
+        if not auto:
+            st.info(t("ml_auto_empty"))
+        else:
+            df_auto = pd.DataFrame([{
+                t("ml_col_archivo"): r["img_name"],
+                t("ml_col_tipo"):    r["tipo"],
+                t("ml_col_nombre"):  r["nombre"],
+                t("ml_col_anyo"):    str(r["anyo"]),
+                t("ml_col_destino"): r["destino"],
+            } for r in auto])
+            st.dataframe(df_auto, use_container_width=True, hide_index=True)
 
     # ── Sección 4: pendientes con sugerencias ────────────────────────────────
-    st.subheader(t("ml_pending_title"))
-    pendientes_orig = resultado["pendientes"]
-    if not pendientes_orig:
-        st.info(t("ml_pending_empty"))
-    else:
-        st.caption(t("ml_pending_help"))
+    with card(t("ml_pending_title")):
+        pendientes_orig = resultado["pendientes"]
+        if not pendientes_orig:
+            st.info(t("ml_pending_empty"))
+        else:
+            st.caption(t("ml_pending_help"))
 
-        cols_editor = {
-            t("ml_col_archivo"): "img_name",
-            t("ml_col_tipo"):    "tipo",
-            t("ml_col_nombre"):  "nombre",
-            t("ml_col_anyo"):    "anyo",
-            t("ml_col_sug").format(n=1, score=""): "sug_1_label",
-            t("ml_col_sug").format(n=2, score=""): "sug_2_label",
-            t("ml_col_sug").format(n=3, score=""): "sug_3_label",
-            t("ml_col_confirmado"): "gramps_id_confirmado",
-        }
+            cols_editor = {
+                t("ml_col_archivo"): "img_name",
+                t("ml_col_tipo"):    "tipo",
+                t("ml_col_nombre"):  "nombre",
+                t("ml_col_anyo"):    "anyo",
+                t("ml_col_sug").format(n=1, score=""): "sug_1_label",
+                t("ml_col_sug").format(n=2, score=""): "sug_2_label",
+                t("ml_col_sug").format(n=3, score=""): "sug_3_label",
+                t("ml_col_confirmado"): "gramps_id_confirmado",
+            }
 
-        rows = []
-        for p in pendientes_orig:
-            def _sug_label(n):
-                sid   = p.get(f"sug_{n}_id", "")
-                snomb = p.get(f"sug_{n}_nombre", "")
-                sscor = p.get(f"sug_{n}_score", "")
-                if sid:
-                    return f"{sid} — {snomb} ({sscor})"
-                return ""
+            rows = []
+            for p in pendientes_orig:
+                def _sug_label(n):
+                    sid   = p.get(f"sug_{n}_id", "")
+                    snomb = p.get(f"sug_{n}_nombre", "")
+                    sscor = p.get(f"sug_{n}_score", "")
+                    if sid:
+                        return f"{sid} — {snomb} ({sscor})"
+                    return ""
 
-            rows.append({
-                t("ml_col_archivo"):  p["img_name"],
-                t("ml_col_tipo"):     p["tipo"],
-                t("ml_col_nombre"):   p["nombre"],
-                t("ml_col_anyo"):     str(p["anyo"]),
-                t("ml_col_sug").format(n=1, score=""): _sug_label(1),
-                t("ml_col_sug").format(n=2, score=""): _sug_label(2),
-                t("ml_col_sug").format(n=3, score=""): _sug_label(3),
-                t("ml_col_confirmado"): p.get("gramps_id_confirmado", ""),
-            })
+                rows.append({
+                    t("ml_col_archivo"):  p["img_name"],
+                    t("ml_col_tipo"):     p["tipo"],
+                    t("ml_col_nombre"):   p["nombre"],
+                    t("ml_col_anyo"):     str(p["anyo"]),
+                    t("ml_col_sug").format(n=1, score=""): _sug_label(1),
+                    t("ml_col_sug").format(n=2, score=""): _sug_label(2),
+                    t("ml_col_sug").format(n=3, score=""): _sug_label(3),
+                    t("ml_col_confirmado"): p.get("gramps_id_confirmado", ""),
+                })
 
-        col_confirmado = t("ml_col_confirmado")
-        col_archivo    = t("ml_col_archivo")
-        df_pend = pd.DataFrame(rows)
+            col_confirmado = t("ml_col_confirmado")
+            col_archivo    = t("ml_col_archivo")
+            df_pend = pd.DataFrame(rows)
 
-        edited = st.data_editor(
-            df_pend,
-            column_config={
-                col_archivo: st.column_config.TextColumn(disabled=True),
-                t("ml_col_tipo"):    st.column_config.TextColumn(disabled=True),
-                t("ml_col_nombre"):  st.column_config.TextColumn(disabled=True),
-                t("ml_col_anyo"):    st.column_config.TextColumn(disabled=True),
-                t("ml_col_sug").format(n=1, score=""): st.column_config.TextColumn(disabled=True),
-                t("ml_col_sug").format(n=2, score=""): st.column_config.TextColumn(disabled=True),
-                t("ml_col_sug").format(n=3, score=""): st.column_config.TextColumn(disabled=True),
-                col_confirmado: st.column_config.TextColumn(
-                    help="ID de GRAMPS (ej. I0123). Deja vacío para descartar."
-                ),
-            },
-            use_container_width=True,
-            hide_index=True,
-            key="ml_pend_editor",
-        )
+            edited = st.data_editor(
+                df_pend,
+                column_config={
+                    col_archivo: st.column_config.TextColumn(disabled=True),
+                    t("ml_col_tipo"):    st.column_config.TextColumn(disabled=True),
+                    t("ml_col_nombre"):  st.column_config.TextColumn(disabled=True),
+                    t("ml_col_anyo"):    st.column_config.TextColumn(disabled=True),
+                    t("ml_col_sug").format(n=1, score=""): st.column_config.TextColumn(disabled=True),
+                    t("ml_col_sug").format(n=2, score=""): st.column_config.TextColumn(disabled=True),
+                    t("ml_col_sug").format(n=3, score=""): st.column_config.TextColumn(disabled=True),
+                    col_confirmado: st.column_config.TextColumn(
+                        help="ID de GRAMPS (ej. I0123). Deja vacío para descartar."
+                    ),
+                },
+                use_container_width=True,
+                hide_index=True,
+                key="ml_pend_editor",
+            )
 
-        # Sincronizar ediciones con pendientes_orig
-        for i, row in edited.iterrows():
-            pendientes_orig[i]["gramps_id_confirmado"] = str(
-                row.get(col_confirmado, "")
-            ).strip()
+            # Sincronizar ediciones con pendientes_orig
+            for i, row in edited.iterrows():
+                pendientes_orig[i]["gramps_id_confirmado"] = str(
+                    row.get(col_confirmado, "")
+                ).strip()
 
     # ── Sección 5: aplicar ───────────────────────────────────────────────────
     st.divider()

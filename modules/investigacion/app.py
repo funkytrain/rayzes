@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import streamlit as st
+from modules.shared.ui import section_header, SECTION_ICONS
 
 from translations import t
 from modules.investigacion.task_engine import (
@@ -331,7 +332,7 @@ def _render_task_detail(tasks: list[dict], content_bytes: bytes) -> None:
 
     st.markdown("---")
     prio = task.get('priority', 3)
-    st.subheader(f"{_PRIORITY_LABELS.get(prio, '')}  {task.get('title', '')}")
+    section_header(f"{_PRIORITY_LABELS.get(prio, '')}  {task.get('title', '')}", level=2)
     st.write(task.get('detail', ''))
 
     pid = task.get('person_id', '')
@@ -394,8 +395,7 @@ def _render_diary_tab() -> None:
     from modules.shared.confirmed_links_store import ConfirmedLinksStore
     from modules.shared.research_diary import build_timeline, filter_timeline_by_name
 
-    st.subheader(t("diary_title"))
-    st.caption(t("diary_caption"))
+    section_header(t("diary_title"), t("diary_caption"), level=2)
 
     confirmed_links_store = ConfirmedLinksStore(_paths.CONFIRMED_LINKS_FILE)
     confirmed_links_store.load()
@@ -508,8 +508,7 @@ def render_sidebar() -> None:
 
 
 def render_page(ctx=None) -> None:
-    st.title(t("inv_title"))
-    st.caption(t("inv_description"))
+    section_header(t("inv_title"), t("inv_description"), icon=SECTION_ICONS["investigacion"], level=0)
 
     content_bytes = st.session_state.get("shared_gramps_bytes")
 
@@ -573,8 +572,7 @@ def _render_archive_tab() -> None:
         load_store, save_store, get_cached, put_result, clear_result,
     )
 
-    st.subheader(t("arch_tab_title"))
-    st.caption(t("arch_tab_caption"))
+    section_header(t("arch_tab_title"), t("arch_tab_caption"), level=2)
 
     # Datos de testigos desde session_state (cargados por el módulo Testigos)
     tst_df = st.session_state.get('tst_df_global')
